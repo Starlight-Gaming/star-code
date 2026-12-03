@@ -77,7 +77,14 @@ h1 {
 .section-copy { max-width: 30.5rem; }
 h2 { max-width: 11em; font-size: clamp(2.25rem, 4vw, 4.1rem); line-height: 1.05; font-weight: 650; letter-spacing: -.046em; text-wrap: balance; }
 .section-copy p { margin-top: 1.1rem; color: var(--muted); font-size: 1.05rem; }
-.conversation .split { align-items: start; }
+.journey { max-width: 68rem; }
+.journey-intro, .chat-spread {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(1.2rem, 3vw, 2.6rem); align-items: start;
+}
+.journey-intro { align-items: center; margin-bottom: clamp(1.5rem, 4vw, 3rem); }
+.journey-intro > p { color: var(--muted); font-size: 1.05rem; }
+.chat-thread { display: grid; align-content: start; gap: .8rem; min-width: 0; }
 .example-gallery { display: grid; gap: .8rem; min-width: 0; }
 .example-tabs {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .28rem;
@@ -97,15 +104,37 @@ h2 { max-width: 11em; font-size: clamp(2.25rem, 4vw, 4.1rem); line-height: 1.05;
   border-radius: 2.8rem 2.8rem 2.8rem .75rem;
 }
 .chat-example figcaption { margin-bottom: 1.05rem; color: #e5c9ef; font-size: .85rem; font-weight: 660; }
-.message { max-width: 90%; padding: .8rem 1.05rem .98rem; line-height: 1.45; }
+.message { min-width: 0; max-width: 96%; padding: .8rem 1.05rem .98rem; line-height: 1.45; }
 .message p { margin-top: .28rem; }
 .message p + p { margin-top: .65rem; }
 .message pre { margin: .65rem 0 .1rem; padding: .65rem; overflow-x: auto; background: #42264d; color: #fff7fc; }
 .message pre code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; }
 .person { margin-left: auto; background: var(--lilac); color: var(--ink); border-radius: 1.2rem 1.2rem .3rem 1.2rem; }
-.assistant { margin-top: .85rem; background: #fff1f6; color: var(--ink); border-radius: 1.2rem 1.2rem 1.2rem .3rem; }
+.assistant { background: #fff1f6; color: var(--ink); border-radius: 1.2rem 1.2rem 1.2rem .3rem; }
 .speaker { font-size: .8rem; font-weight: 790; }
 .speaker span { color: #a23773; }
+.onboarding-choices { margin-top: .7rem; border-top: 1px solid #d9c7da; }
+.onboarding-choices p { margin-top: .65rem; }
+.onboarding-choices strong { display: block; color: #57325f; }
+.journey-milestone, .alternate-start {
+  margin-top: clamp(1.15rem, 2.5vw, 2rem); padding-top: 1.2rem; border-top: 1px solid #613e70;
+}
+.journey-milestone h3, .alternate-start h3, .journal-preview h3 { font-size: 1.35rem; line-height: 1.25; letter-spacing: -.035em; }
+.journey-milestone > h3 { margin-bottom: .85rem; }
+.alternate-start p { max-width: 58rem; margin-top: .4rem; color: #e6d5ec; font-size: .92rem; }
+.alternate-start p strong { color: var(--rose); margin-right: .4rem; }
+.journal-preview {
+  padding: clamp(1.1rem, 3vw, 2rem); background: #fff8f5; color: var(--ink);
+  border-radius: 1.5rem; border: .32rem solid #d4bbdf;
+}
+.preview-caption { color: var(--muted); font-size: .8rem; font-weight: 650; }
+.journal-preview h3 { margin: .4rem 0 1.1rem; font-size: 1.85rem; }
+.preview-label { margin: 1rem 0 .35rem; color: #543963; font-weight: 700; font-size: .9rem; }
+.preview-form { display: flex; flex-wrap: wrap; gap: .4rem; }
+.preview-field { flex: 1 1 6rem; min-height: 2.35rem; border: 1px solid #b9a4bd; border-radius: .48rem; background: white; }
+.preview-save { padding: .4rem .8rem; border-radius: .5rem; background: var(--plum); color: var(--light); font-size: .87rem; font-weight: 680; }
+.preview-entry { padding: .48rem .75rem; border-radius: .48rem; background: #f1e5f3; }
+
 .setup { padding-block: clamp(4rem, 7vw, 7rem) clamp(2.5rem, 4.5vw, 4.5rem); }
 .section-copy .prompt-requirements { font-size: .9rem; }
 .manual-inner {
@@ -148,6 +177,8 @@ pre code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-
   }
   .hero-copy > p { max-width: 26rem; }
   .split { grid-template-columns: 1fr; gap: 2rem; }
+  .journey-intro, .chat-spread { grid-template-columns: minmax(0, 1fr); }
+  .chat-spread { gap: .8rem; }
   .section-copy { max-width: 100%; }
   .manual-inner { flex-direction: column; align-items: start; gap: .65rem; }
   h2 { max-width: 14em; }
@@ -155,7 +186,8 @@ pre code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-
 @media (max-width: 31rem) {
   .nav-links a:first-child { display: none; }
   .wordmark { font-size: 1.25rem; }
-  .example-tabs button { padding-inline: .3rem; font-size: .84rem; }
+  .example-tabs { border-radius: 1.35rem; }
+  .example-tabs button { padding-inline: .3rem; font-size: .86rem; }
   .message pre code { font-size: .76rem; }
   .hero-inner { min-height: 31.5rem; }
   .hero-copy { padding-block: 2.55rem 12rem; }

@@ -55,53 +55,131 @@
     </section>
 
     <section class="conversation" id="first-chat" aria-labelledby="conversation-title">
-      <div class="shell split">
-        <div class="section-copy">
+      <div class="shell journey">
+        <div class="journey-intro">
           <h2 id="conversation-title">Start with a conversation</h2>
-          <p>Once Star Code is set up, open a fresh chat in your project. Tell it what you’d like to make, ask what a line of code means, or work out how to check something you built.</p>
-          <p>Pick an answer, type your own, or skip. You decide whether to save your choices for the next chat.</p>
+          <p>Open a fresh chat in your project and say what you’d like to make. Follow one beginner as they make a bird journal, ask what a line means, and have Star Code check that it works. These are sample conversations.</p>
         </div>
         <div class="example-gallery">
-          <div class="example-tabs" id="example-tabs" role="tablist" aria-label="Conversation examples" hidden>
+          <div class="example-tabs" id="example-tabs" role="tablist" aria-label="Bird journal walkthrough" hidden>
             <button type="button" id="tab-start" role="tab" aria-controls="example-start">Start a project</button>
             <button type="button" id="tab-understand" role="tab" aria-controls="example-understand">Understand code</button>
             <button type="button" id="tab-check" role="tab" aria-controls="example-check">Check your work</button>
           </div>
           <figure class="chat-example" id="example-start">
-            <figcaption>Example chat</figcaption>
-            <div class="message person">
-              <span class="speaker">You</span>
-              <p>I’ve never coded. I want to make a bird journal using Python.</p>
+            <figcaption>1 of 3 · Start a project</figcaption>
+            <div class="chat-spread">
+              <div class="chat-thread">
+                <div class="message person">
+                  <span class="speaker">You</span>
+                  <p>I want to make a bird journal.</p>
+                </div>
+                <div class="message assistant">
+                  <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+                  <p>Let’s choose a starting point. You can pick an answer, type your own, or skip.</p>
+                  <div class="onboarding-choices">
+                    <p><strong>Where would you like your project to run?</strong> In a browser, on a computer as an app, on a phone, in several places, or unsure.</p>
+                    <p><strong>How much experience do you have with coding?</strong> Never coded, beginner, some experience, experienced, or prefer not to say.</p>
+                    <p><strong>Do you have a programming language in mind, or would you like help choosing one?</strong> Name a language, say “Help me choose,” or “I’m not sure.”</p>
+                  </div>
+                </div>
+                <div class="message person">
+                  <span class="speaker">You</span>
+                  <p>In a browser. I’ve never coded, and I’d like to use Python.</p>
+                </div>
+              </div>
+              <div class="chat-thread">
+                <div class="message assistant">
+                  <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+                  <p>That's completely okay. We can do this together. I’ll explain each step in plain English.</p>
+                  <p>Would you like me to remember these choices for this project? Say “Yes, save them” or “Skip” to use them just in this chat.</p>
+                </div>
+                <div class="message person">
+                  <span class="speaker">You</span>
+                  <p>Yes, save them.</p>
+                </div>
+                <div class="message assistant">
+                  <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+                  <p>Saved. You’re new to coding, you chose Python, and your journal will open in a browser. Our first goal is to save one sighting and see it on a list.</p>
+                  <p>When a line looks unfamiliar, select it and ask “Explain this code.”</p>
+                </div>
+              </div>
             </div>
-            <div class="message assistant">
-              <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
-              <p>That's completely okay. We can do this together. Where would you like to use your bird journal?</p>
+
+            <div class="journey-milestone">
+              <h3>A fresh chat in the same project</h3>
+              <div class="chat-spread">
+                <div class="chat-thread">
+                  <div class="message person">
+                    <span class="speaker">You</span>
+                    <p>Let’s pick up my bird journal. Please build the first version now.</p>
+                  </div>
+                  <div class="message assistant">
+                    <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+                    <p>I remember your plan for a Python journal in your browser. Here’s the first version. Type <strong>Robin</strong> in <strong>Bird name</strong> and click <strong>Save sighting</strong>. Your entry appears under <strong>Sightings</strong>.</p>
+                  </div>
+                </div>
+                <div class="journal-preview" aria-label="Example bird journal screen after saving Robin" role="group">
+                  <span class="preview-caption">Example screen after saving a bird</span>
+                  <h3>Bird journal</h3>
+                  <p class="preview-label">Bird name</p>
+                  <div class="preview-form"><span class="preview-field" aria-hidden="true"></span><span class="preview-save">Save sighting</span></div>
+                  <p class="preview-label">Sightings</p>
+                  <p class="preview-entry">Robin</p>
+                </div>
+              </div>
+            </div>
+            <div class="alternate-start">
+              <h3>If you already know some answers</h3>
+              <p><strong>You</strong> “I’ve never coded. I want to make a bird journal using Python.”</p>
+              <p><strong>Star Code</strong> “That's completely okay. We can do this together. Where would you like to use your bird journal?”</p>
+              <p>You’ve already given your experience and language, so Star Code asks only where you’d like to use it.</p>
             </div>
           </figure>
+
           <figure class="chat-example" id="example-understand">
-            <figcaption>Example chat · Reading Star Code’s installer</figcaption>
-            <div class="message person">
-              <span class="speaker">You</span>
-              <p>Can you explain this check in Star Code’s <code>install.py</code>?</p>
-              <pre aria-label="Lines 188 and 189 from install.py"><code>        if (project / name).exists():
-            raise InstallError(f"Existing file or directory blocks installation: {name}")</code></pre>
-            </div>
-            <div class="message assistant">
-              <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
-              <p><code>project / name</code> is where Star Code plans to put a file. <code>exists()</code> asks whether a file or folder is already there.</p>
-              <p>If it is, setup stops and tells you which name caused the conflict. Your existing file stays in place.</p>
+            <figcaption>2 of 3 · Understand code</figcaption>
+            <div class="chat-spread">
+              <div class="message person">
+                <span class="speaker">You</span>
+                <p>I selected lines 18 and 19 in my journal’s <code>journal.py</code> file.</p>
+                <p><code>/explain</code> What do these lines do when I click Save sighting? Please leave my file as it is.</p>
+              </div>
+              <div class="message assistant">
+                <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+                <pre aria-label="Lines 18 and 19 from the example journal"><code>    if not bird_name:
+        return "Enter a bird name."
+</code></pre>
+                <p>The first line asks whether the bird name is empty. The second sends back “Enter a bird name.” and stops this save before it adds a sighting.</p>
+                <p>That’s why clicking <strong>Save sighting</strong> with an empty box shows the message and leaves your list as it was.</p>
+              </div>
             </div>
           </figure>
+
           <figure class="chat-example" id="example-check">
-            <figcaption>Example chat · Testing Star Code’s file protection</figcaption>
-            <div class="message person">
-              <span class="speaker">You</span>
-              <p>My project already has an <code>AGENTS.md</code> file with instructions I want to keep. Can you test what Star Code would do?</p>
+            <figcaption>3 of 3 · Check your work</figcaption>
+            <div class="chat-spread">
+              <div class="chat-thread">
+                <div class="message person">
+                  <span class="speaker">You</span>
+                  <p>Please read the code behind Save sighting and check it in my journal. Does it keep Robin when I reopen it? What happens if I save a blank name or just spaces?</p>
+                </div>
+                <div class="message assistant">
+                  <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+                  <p>I read the save code in <code>journal.py</code>. It removes spaces from either end of the name, stops if the name is empty, and saves a sighting if there’s a name left.</p>
+                  <p>Then I ran the example journal to check what actually happened.</p>
+                </div>
+              </div>
+              <div class="message assistant">
+                <span class="speaker"><span aria-hidden="true">✦</span> Star Code · Test results</span>
+                <p><strong>Robin was still there.</strong> I saved Robin in an empty journal. After closing and reopening it, Sightings still showed exactly one Robin.</p>
+                <p><strong>Blank entries stayed out.</strong> I tried an empty Bird name, then a name containing only spaces. Both showed “Enter a bird name.” Each time, the list still had just the original Robin.</p>
+                <p><strong>Extra spaces were removed.</strong> I saved Wren with spaces before and after its name. The new entry appeared as Wren.</p>
+              </div>
             </div>
-            <div class="message assistant">
-              <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
-              <p>I ran a fresh install in a test project that already had an <code>AGENTS.md</code> file. Setup stopped and named that file.</p>
-              <p>I compared the project before and after. The instructions matched byte for byte, and setup added no files.</p>
+            <div class="alternate-start">
+              <h3>If your result is different</h3>
+              <p>You can say, “I saved Robin, closed and reopened my journal, and the list was empty. Please fix the save code and run the checks again.”</p>
             </div>
           </figure>
         </div>
