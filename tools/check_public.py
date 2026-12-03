@@ -21,12 +21,16 @@ BUNDLE = "docs/star-code-beta.zip"
 BUNDLE_SHA256 = "b79d7d3c8caebcfb6a03740c51be121e2b955c4abdf8ff92c79d11cd1a29e431"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
-PUBLIC_FILES = {BUNDLE, HERO, "docs/.nojekyll", "docs/index.html", "docs/style.css", "tools/check_public.py"}
+READER_SCRIPT = "docs/code.js"
+READER_SHA256 = "0f917007d8fd15e3ef12055e0b6c06bb00a3891a5f5e19e9f93cf3a5047c4d3b"
+PUBLIC_FILES = {BUNDLE, HERO, READER_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
+                "docs/style.css", "tools/check_public.py"}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
-SITE_LINKS = {REPOSITORY, "star-code-beta.zip"} | {
-    f"{REPOSITORY}/blob/main/adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
+SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
+    f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
 CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+READER_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
 EXTRA_PRIVATE = re.compile(rb"(?i)(?:file:/{2}|/Volum[e]s/)[^\s\"')]+|github_pat_[a-z0-9_]{20,}|xox[baprs]-[\w-]{20,}")
 
 
@@ -47,12 +51,34 @@ class SiteCheck(HTMLParser):
     allowed_attrs = set("alt aria-hidden aria-label aria-labelledby charset class content download "
                         "fetchpriority href http-equiv id lang name rel src".split())
 
-    def __init__(self):
+    def __init__(self, reader, release_names):
         super().__init__()
-        self.policies = []
+        self.policy = READER_CSP if reader else CSP
+        self.reader = reader
+        self.policy_seen = False
+        self.script_count = 0
+        self.in_script = False
+        self.in_head = False
+        self.links = SITE_LINKS
+        if reader:
+            self.allowed_tags = self.allowed_tags | {"aside", "input", "label", "noscript"}
+            self.allowed_attrs = self.allowed_attrs | set("aria-controls aria-current autocapitalize autocomplete for "
+                                                         "placeholder role spellcheck tabindex type".split())
+            self.links = SITE_LINKS | {"index.html", "index.html#first-chat", "index.html#setup"}
+            self.links |= {f"code.html?file={name}" for name in release_names}
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        if tag == "head":
+            self.in_head = True
+        if tag not in {"html", "head", "meta"} and not self.policy_seen:
+            raise ValueError("Content policy must be early in the document head")
+        if tag == "script":
+            if not self.reader or values != {"src": "code.js", "defer": None} or len(attrs) != 2:
+                raise ValueError("Unexpected script on the public page")
+            self.script_count += 1
+            self.in_script = True
+            return
         if tag not in self.allowed_tags or len(values) != len(attrs):
             raise ValueError("Unexpected element or duplicate attribute on the public page")
         for name, value in attrs:
@@ -61,13 +87,29 @@ class SiteCheck(HTMLParser):
             if name == "src" and (tag != "img" or value != "nebula.webp"):
                 raise ValueError("Unexpected source on the public page")
             if name == "href":
-                allowed = tag == "a" and (value in SITE_LINKS or (value or "").startswith("#"))
+                allowed = tag == "a" and (value in self.links or (value or "").startswith("#"))
                 if not allowed and (tag != "link" or values.get("rel") != "stylesheet" or value != "style.css"):
                     raise ValueError("Unexpected link on the public page")
         if tag == "meta" and "http-equiv" in values:
-            if (values["http-equiv"] or "").lower() != "content-security-policy":
+            if ((values["http-equiv"] or "").lower() != "content-security-policy" or
+                    values.get("content") != self.policy or not self.in_head or self.policy_seen):
                 raise ValueError("Unexpected HTTP directive on the public page")
-            self.policies.append(values.get("content"))
+            self.policy_seen = True
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.in_script = False
+        if tag == "head":
+            self.in_head = False
+
+    def handle_data(self, data):
+        if self.in_script and data.strip():
+            raise ValueError("Unexpected inline script content")
+
+    def close(self):
+        super().close()
+        if not self.policy_seen or self.script_count != int(self.reader):
+            raise ValueError("Missing content policy or incorrect script count on the public page")
 
 
 def regular(path):
@@ -121,14 +163,16 @@ def audit(root, private_terms):
     for name in PUBLIC_FILES - {HERO, BUNDLE}:
         data = regular(root / name)
         check_text(name, data, private_terms)
-        if name == "docs/index.html":
-            page = SiteCheck()
+        if name in {"docs/index.html", "docs/code.html"}:
+            page = SiteCheck(reader=name == "docs/code.html", release_names=names)
             page.feed(data.decode())
             page.close()
-            if page.policies != [CSP]:
-                raise ValueError("Public page must include the reviewed static content policy")
-        if name == "docs/style.css" and re.search(rb"(?i)@import|(?:url|image-set|src)\s*\(|\\", data):
-            raise ValueError("External-resource syntax or escapes in the public stylesheet")
+        if name == READER_SCRIPT and pack.digest(data) != READER_SHA256:
+            raise ValueError("Source reader script differs from the reviewed JavaScript")
+        if name == "docs/style.css":
+            styles = data.replace(b'url("nebula.webp")', b"")
+            if re.search(rb"(?i)@import|(?:url|image(?:-set)?|src)\s*\(|\\", styles):
+                raise ValueError("Unexpected resource or escape in the public stylesheet")
         if name == "docs/.nojekyll" and data:
             raise ValueError("Static site marker must be empty")
     art = regular(root / HERO)

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Read the source files, skill instructions and setup guides included in the Star Code beta.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Browse the code · Star Code</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="code.js" defer></script>
+</head>
+<body class="reader-page">
+  <a class="skip-link" href="#reader">Skip to the code reader</a>
+  <header class="masthead">
+    <nav class="shell navigation" aria-label="Main navigation">
+      <a class="wordmark" href="index.html" aria-label="Star Code home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
+      <div class="nav-links">
+        <a href="index.html#first-chat">First conversation</a>
+        <a href="index.html#setup">Setup</a>
+        <a href="code.html" aria-current="page">Browse code</a>
+        <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </nav>
+  </header>
+  <main>
+    <section class="reader-banner" aria-labelledby="reader-title">
+      <div class="shell">
+        <h1 id="reader-title">Browse the code.</h1>
+        <p>Read the code, skill instructions and setup guides that ship with Star Code. These are the files in the <a href="star-code-beta.zip" download>0.1.0-beta.2 download</a>.</p>
+      </div>
+    </section>
+
+    <div class="shell workspace" id="reader">
+      <aside class="file-pane" aria-labelledby="files-title">
+        <div class="file-pane-title">
+          <h2 id="files-title">Project files</h2>
+          <span id="file-count"></span>
+        </div>
+        <label for="file-filter">Find a file</label>
+        <input id="file-filter" type="search" placeholder="Search file names or folders" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="file-list">
+        <nav id="file-list" aria-label="Source files"></nav>
+      </aside>
+
+      <section class="source-pane" aria-labelledby="file-path">
+        <div class="reader-toolbar">
+          <h2 id="file-path">examples/count.py</h2>
+          <a id="file-link" href="code.html?file=examples/count.py">File link <span aria-hidden="true">↗</span></a>
+        </div>
+        <p id="reader-status" role="status">Opening the source files…</p>
+        <noscript><p>Turn on JavaScript to use the file browser, or <a href="star-code-beta.zip" download>download the beta</a> to read the files on your computer.</p></noscript>
+        <pre class="source-scroll" tabindex="0" aria-label="File contents"><code id="code-lines"></code></pre>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="shell footer-inner">
+      <a class="wordmark" href="index.html"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
+      <a href="index.html#setup">Set up Star Code <span aria-hidden="true">↗</span></a>
+    </div>
+  </footer>
+</body>
+</html>
