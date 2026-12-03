@@ -25,6 +25,8 @@ SHARE_CARD = "docs/share-card.jpg"
 SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
 READER_SHA256 = "0f917007d8fd15e3ef12055e0b6c06bb00a3891a5f5e19e9f93cf3a5047c4d3b"
+EXAMPLES_SCRIPT = "docs/examples.js"
+EXAMPLES_SHA256 = "23cde8e25d6c1b119efa5445f2005e35748d00a027cd4fde82433fce66929cad"
 INSTALL_SCRIPT = "docs/install.js"
 INSTALL_HELPER = "docs/install-star-code.py"
 INSTALL_RECIPE = "docs/install.txt"
@@ -36,7 +38,7 @@ INSTALL_SHA256 = {
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
-PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
+PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
                 "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
@@ -74,7 +76,7 @@ class SiteCheck(HTMLParser):
         self.policy_seen = False
         self.script_count = 0
         self.manual_link_count = 0
-        self.script_name = "code.js" if reader else "install.js"
+        self.required_scripts = ["code.js"] if reader else ["install.js", "examples.js"]
         self.in_script = False
         self.in_head = False
         self.expected_prompt = None if reader else PROMPT_TEXT
@@ -92,8 +94,8 @@ class SiteCheck(HTMLParser):
             self.links = SITE_LINKS | {"index.html", "index.html#first-chat", "index.html#setup"}
             self.links |= {f"code.html?file={name}" for name in release_names}
         else:
-            self.allowed_tags = self.allowed_tags | {"button", "label", "textarea"}
-            self.allowed_attrs = self.allowed_attrs | set("aria-controls draggable for hidden readonly role rows spellcheck type".split())
+            self.allowed_tags = self.allowed_tags | {"button", "dialog", "label", "li", "noscript", "textarea", "ul"}
+            self.allowed_attrs = self.allowed_attrs | set("aria-controls aria-describedby draggable for hidden readonly role rows spellcheck tabindex type".split())
             self.links = SITE_LINKS | {"install-prompt.txt", MANUAL_RELEASE}
 
     def handle_starttag(self, tag, attrs):
@@ -112,7 +114,8 @@ class SiteCheck(HTMLParser):
             self.in_prompt = True
             self.page_prompt = ""
         if tag == "script":
-            if values != {"src": self.script_name, "defer": None} or len(attrs) != 2:
+            if (self.script_count >= len(self.required_scripts) or len(attrs) != 2
+                    or values != {"src": self.required_scripts[self.script_count], "defer": None}):
                 raise ValueError("Unexpected script on the public page")
             self.script_count += 1
             self.in_script = True
@@ -166,7 +169,7 @@ class SiteCheck(HTMLParser):
 
     def close(self):
         super().close()
-        if not self.policy_seen or self.script_count != 1:
+        if not self.policy_seen or self.script_count != len(self.required_scripts):
             raise ValueError("Missing content policy or incorrect script count on the public page")
         if not self.reader and self.manual_link_count != 1:
             raise ValueError("Homepage must link to the manual release exactly once")
@@ -244,6 +247,8 @@ def audit(root, private_terms):
             page = SiteCheck(reader=name == "docs/code.html", release_names=names)
             page.feed(data.decode())
             page.close()
+        if name == EXAMPLES_SCRIPT and pack.digest(data) != EXAMPLES_SHA256:
+            raise ValueError("Website demo script differs from the reviewed JavaScript")
         if name == READER_SCRIPT and pack.digest(data) != READER_SHA256:
             raise ValueError("Source reader script differs from the reviewed JavaScript")
         if name in INSTALL_SHA256 and pack.digest(data) != INSTALL_SHA256[name]:
