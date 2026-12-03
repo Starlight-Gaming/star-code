@@ -1,0 +1,1 @@
+Install Star Code in this project using the official setup at https://starlight-gaming.github.io/star-code/install.txt

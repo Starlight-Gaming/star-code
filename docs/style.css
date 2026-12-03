@@ -250,3 +250,46 @@ a.line-number:focus-visible { outline-offset: -.18rem; outline-color: #efafd2; }
   .line-number { width: 2.2rem; padding-inline: .42rem; }
   .line-text { padding-inline: .6rem .75rem; }
 }
+
+.hero-copy:has(.prompt-kit) { max-width: 40rem; padding-block: 3rem; }
+.hero-copy:has(.prompt-kit) > p { margin-block: 1rem 1.5rem; }
+.prompt-kit {
+  max-width: 36rem; padding: clamp(1.1rem, 2.2vw, 1.75rem);
+  color: var(--ink); background: #fff5fb; border-radius: 1.45rem 1.45rem 1.45rem .55rem;
+}
+.prompt-kit h2 { max-width: none; font-size: clamp(1.45rem, 2.15vw, 2rem); letter-spacing: -.045em; }
+.prompt-kit > p { margin: .55rem 0 .85rem; font-size: .93rem; line-height: 1.48; color: #5d4367; }
+.prompt-source { padding: .65rem .8rem .55rem; border: 1px solid #c3abc9; border-radius: .7rem; background: white; }
+.prompt-labels, .prompt-actions, .hero-alternatives { display: flex; align-items: center; gap: .65rem 1.15rem; }
+.prompt-labels { justify-content: space-between; margin-bottom: .35rem; }
+.prompt-labels label { font-size: .78rem; font-weight: 690; color: #624c6c; }
+#drag-prompt { display: inline-flex; align-items: center; gap: .35rem; cursor: grab; color: #663b70; padding: .2rem .55rem; border: 1px solid #d3bfd9; border-radius: .45rem; background: #faf3fb; font-size: .78rem; font-weight: 700; user-select: none; }
+#drag-prompt:active { cursor: grabbing; }
+#drag-prompt > span { font-size: 1.2em; }
+#install-prompt {
+  display: block; width: 100%; min-height: 3rem; field-sizing: content; resize: vertical;
+  padding: 0; border: 0; border-radius: .15rem; background: white; color: var(--ink);
+  font: .9rem/1.45 ui-monospace, "Courier Prime", monospace;
+}
+.prompt-source:focus-within { outline: .18rem solid #8055d3; outline-offset: .13rem; }
+#install-prompt:focus { outline: 0; }
+.prompt-actions { margin-top: .9rem; flex-wrap: wrap; }
+.copy-prompt { min-height: 2.75rem; border: 0; background: var(--plum); color: var(--light); font: 680 .94rem/1.25 var(--body); cursor: pointer; }
+.copy-prompt:hover { background: #492454; }
+.copy-prompt:focus-visible, .prompt-kit a:focus-visible { outline: .19rem solid #8055d3; outline-offset: .2rem; }
+.prompt-actions a { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.5rem; color: #70375c; font-size: .88rem; font-weight: 680; }
+.prompt-kit #prompt-status { margin: .65rem 0 0; font-size: .85rem; }
+.prompt-kit .prompt-requirements { margin: .75rem 0 0; font-size: .8rem; color: #68526f; }
+#prompt-status:empty, #copy-prompt[hidden], #drag-prompt[hidden] { display: none; }
+.hero-alternatives { flex-wrap: wrap; margin-top: .85rem; }
+.hero-alternatives a { display: inline-flex; align-items: center; min-height: 2.65rem; gap: .35rem; color: #ffe2ef; font-weight: 650; font-size: .93rem; }
+@media (max-width: 48rem) {
+  .hero-copy:has(.prompt-kit) { padding-block: 2.35rem 1.45rem; }
+  .hero:has(.prompt-kit) .hero-art { top: 0; bottom: auto; height: 19rem; object-position: 77% 49%; }
+  .hero:has(.prompt-kit)::before { background: linear-gradient(90deg, rgba(38,19,60,.97), rgba(38,19,60,.74) 55%, rgba(38,19,60,.40)), linear-gradient(180deg, transparent 10rem, #26133c 19rem); }
+}
+@media (max-width: 31rem) {
+  #install-prompt { min-height: 7.6rem; font-size: .86rem; }
+  .prompt-actions { gap: .45rem .8rem; }
+  .copy-prompt { padding-inline: .95rem; }
+}

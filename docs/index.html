@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <meta name="description" content="Star Code helps you build your first coding project with plain-English guidance in your coding assistant.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Star Code · Build your first coding project</title>
   <link rel="stylesheet" href="style.css">
+  <script src="install.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -16,7 +17,7 @@
       <a class="wordmark" href="#main" aria-label="Star Code home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
       <div class="nav-links">
         <a href="#first-chat">First conversation</a>
-        <a href="#setup">Setup</a>
+        <a href="#setup">Install</a>
         <a href="code.html">Browse code</a>
         <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code">GitHub <span aria-hidden="true">↗</span></a>
       </div>
@@ -29,11 +30,28 @@
       <div class="shell hero-inner">
         <div class="hero-copy">
           <h1 id="welcome">What would you love to build?</h1>
-          <p>Star Code helps you make your first coding project. Tell your coding assistant what you have in mind, and work through one small step at a time.</p>
-          <div class="actions">
-            <a class="button" href="#setup">Set up Star Code <span aria-hidden="true">↓</span></a>
-            <a class="browse-link" href="code.html">Browse the code <span aria-hidden="true">→</span></a>
-          </div>
+          <p>Star Code helps you turn an idea into your first coding project, one small step at a time.</p>
+          <section class="prompt-kit" id="setup" aria-labelledby="prompt-title">
+            <h2 id="prompt-title">Install with one prompt.</h2>
+            <p>Open your project in Codex, Claude Code, Antigravity, or OpenCode. Send the prompt below in the project chat. Copy and paste it, or drag it in if your app accepts dropped text.</p>
+            <div class="prompt-source">
+              <div class="prompt-labels">
+                <label for="install-prompt">Install prompt</label>
+                <span id="drag-prompt" draggable="true" hidden><span aria-hidden="true">⠿</span> Drag prompt</span>
+              </div>
+              <textarea id="install-prompt" readonly rows="3" spellcheck="false">Install Star Code in this project using the official setup at https://starlight-gaming.github.io/star-code/install.txt</textarea>
+            </div>
+            <div class="prompt-actions">
+              <button class="button copy-prompt" id="copy-prompt" type="button" hidden>Copy install prompt</button>
+              <a href="install-prompt.txt" download>Download prompt <span aria-hidden="true">↓</span></a>
+            </div>
+            <p id="prompt-status" role="status"></p>
+            <p class="prompt-requirements">Setup needs a project folder on your computer, Python 3.9 or later, and your permission to download Star Code and add its files.</p>
+          </section>
+          <nav class="hero-alternatives" aria-label="More ways to get started">
+            <a href="#manual-setup">Manual setup</a>
+            <a href="code.html">Browse the code <span aria-hidden="true">→</span></a>
+          </nav>
         </div>
       </div>
     </section>
@@ -59,10 +77,10 @@
       </div>
     </section>
 
-    <section class="setup" id="setup" aria-labelledby="setup-title">
+    <section class="setup" id="manual-setup" aria-labelledby="setup-title">
       <div class="shell split setup-grid">
         <div class="section-copy">
-          <h2 id="setup-title">Set up your app.</h2>
+          <h2 id="setup-title">Install by hand.</h2>
           <p>Download and unzip the beta, then rename the unzipped folder <strong>Star Code</strong>. Next to it, create an empty folder named <strong>My Project</strong>. That’s where your own project will live.</p>
           <div class="actions setup-actions">
             <a class="button download" href="star-code-beta.zip" download>Download Star Code <span aria-hidden="true">↓</span></a>

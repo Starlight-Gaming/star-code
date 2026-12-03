@@ -23,13 +23,24 @@ HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 READER_SCRIPT = "docs/code.js"
 READER_SHA256 = "0f917007d8fd15e3ef12055e0b6c06bb00a3891a5f5e19e9f93cf3a5047c4d3b"
+INSTALL_SCRIPT = "docs/install.js"
+INSTALL_HELPER = "docs/install-star-code.py"
+INSTALL_RECIPE = "docs/install.txt"
+INSTALL_PROMPT = "docs/install-prompt.txt"
+INSTALL_SHA256 = {
+    INSTALL_SCRIPT: "6e9e5e56ec248bb1237290bbd64412aeca6cea27a4d85bb0be71e0903ee51b63",
+    INSTALL_HELPER: "0bf2786552df9666e20fc24789d4216e8f560f7eea718697d306ab92216c8192",
+    INSTALL_RECIPE: "b5fabd8eb547b5d15f0f66b41a62e6df7134b9e90d24ec237a9edb347e642ba8",
+}
+SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
+PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
 PUBLIC_FILES = {BUNDLE, HERO, READER_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
-                "docs/style.css", "tools/check_public.py"}
+                "docs/style.css", "tools/check_public.py", INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
 SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
-CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
 READER_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
 EXTRA_PRIVATE = re.compile(rb"(?i)(?:file:/{2}|/Volum[e]s/)[^\s\"')]+|github_pat_[a-z0-9_]{20,}|xox[baprs]-[\w-]{20,}")
 
@@ -46,6 +57,7 @@ def check_text(name, data, private_terms):
 
 
 class SiteCheck(HTMLParser):
+    CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("textarea",)
     allowed_tags = set("html head meta title link body header nav a span div main section img h1 h2 h3 "
                        "p br figure figcaption strong small details summary pre code footer".split())
     allowed_attrs = set("alt aria-hidden aria-label aria-labelledby charset class content download "
@@ -57,8 +69,12 @@ class SiteCheck(HTMLParser):
         self.reader = reader
         self.policy_seen = False
         self.script_count = 0
+        self.script_name = "code.js" if reader else "install.js"
         self.in_script = False
         self.in_head = False
+        self.expected_prompt = None if reader else PROMPT_TEXT
+        self.in_prompt = False
+        self.page_prompt = None
         self.links = SITE_LINKS
         if reader:
             self.allowed_tags = self.allowed_tags | {"aside", "input", "label", "noscript"}
@@ -66,6 +82,10 @@ class SiteCheck(HTMLParser):
                                                          "placeholder role spellcheck tabindex type".split())
             self.links = SITE_LINKS | {"index.html", "index.html#first-chat", "index.html#setup"}
             self.links |= {f"code.html?file={name}" for name in release_names}
+        else:
+            self.allowed_tags = self.allowed_tags | {"button", "label", "textarea"}
+            self.allowed_attrs = self.allowed_attrs | set("draggable for hidden readonly role rows spellcheck type".split())
+            self.links = SITE_LINKS | {"install-prompt.txt"}
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -73,8 +93,15 @@ class SiteCheck(HTMLParser):
             self.in_head = True
         if tag not in {"html", "head", "meta"} and not self.policy_seen:
             raise ValueError("Content policy must be early in the document head")
+        if self.in_prompt:
+            raise ValueError("Unexpected markup in the install prompt")
+        if values.get("id") == "install-prompt":
+            if self.reader or tag != "textarea" or "readonly" not in values or self.page_prompt is not None:
+                raise ValueError("Unexpected installation prompt element")
+            self.in_prompt = True
+            self.page_prompt = ""
         if tag == "script":
-            if not self.reader or values != {"src": "code.js", "defer": None} or len(attrs) != 2:
+            if values != {"src": self.script_name, "defer": None} or len(attrs) != 2:
                 raise ValueError("Unexpected script on the public page")
             self.script_count += 1
             self.in_script = True
@@ -97,19 +124,25 @@ class SiteCheck(HTMLParser):
             self.policy_seen = True
 
     def handle_endtag(self, tag):
+        if tag == "textarea":
+            self.in_prompt = False
         if tag == "script":
             self.in_script = False
         if tag == "head":
             self.in_head = False
 
     def handle_data(self, data):
+        if self.in_prompt:
+            self.page_prompt += data
         if self.in_script and data.strip():
             raise ValueError("Unexpected inline script content")
 
     def close(self):
         super().close()
-        if not self.policy_seen or self.script_count != int(self.reader):
+        if not self.policy_seen or self.script_count != 1:
             raise ValueError("Missing content policy or incorrect script count on the public page")
+        if self.in_prompt or self.page_prompt != self.expected_prompt:
+            raise ValueError("Displayed prompt differs from the reviewed download")
 
 
 def regular(path):
@@ -160,6 +193,8 @@ def audit(root, private_terms):
             manifest.append(f"{pack.digest(data)}  {name}\n")
         if set(archive.namelist()) != set(names) | {pack.CHECKSUMS} or archive.read(pack.CHECKSUMS) != "".join(manifest).encode():
             raise ValueError("Distribution membership or manifest mismatch")
+    if regular(root / INSTALL_PROMPT) != PROMPT_TEXT.encode():
+        raise ValueError("Downloadable prompt differs from the official install text")
     for name in PUBLIC_FILES - {HERO, BUNDLE}:
         data = regular(root / name)
         check_text(name, data, private_terms)
@@ -169,6 +204,19 @@ def audit(root, private_terms):
             page.close()
         if name == READER_SCRIPT and pack.digest(data) != READER_SHA256:
             raise ValueError("Source reader script differs from the reviewed JavaScript")
+        if name in INSTALL_SHA256 and pack.digest(data) != INSTALL_SHA256[name]:
+            raise ValueError(f"Installer asset differs from its reviewed version in {name}")
+        if name == INSTALL_RECIPE:
+            recipe = json.loads(data)
+            helper = {"url": SITE_ROOT + "install-star-code.py", "sha256": INSTALL_SHA256[INSTALL_HELPER]}
+            package = {"url": SITE_ROOT + "star-code-beta.zip", "sha256": BUNDLE_SHA256,
+                       "version": "0.1.0-beta.2", "bytes": len(blob)}
+            if recipe.get("helper") != helper or recipe.get("package") != package:
+                raise ValueError("Install recipe must pin the official helper and reviewed release")
+            command = recipe.get("command", "")
+            if (set(re.findall(r"https?://[\w./-]+", command, re.I)) != {helper["url"]} or
+                    set(re.findall(r"\b[a-f0-9]{64}\b", command)) != {helper["sha256"]}):
+                raise ValueError("Install command must use the reviewed helper URL and digest")
         if name == "docs/style.css":
             styles = data.replace(b'url("nebula.webp")', b"")
             if re.search(rb"(?i)@import|(?:url|image(?:-set)?|src)\s*\(|\\", styles):
