@@ -21,6 +21,8 @@ BUNDLE = "docs/star-code-beta.zip"
 BUNDLE_SHA256 = "b79d7d3c8caebcfb6a03740c51be121e2b955c4abdf8ff92c79d11cd1a29e431"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
+SHARE_CARD = "docs/share-card.jpg"
+SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
 READER_SHA256 = "0f917007d8fd15e3ef12055e0b6c06bb00a3891a5f5e19e9f93cf3a5047c4d3b"
 INSTALL_SCRIPT = "docs/install.js"
@@ -34,7 +36,7 @@ INSTALL_SHA256 = {
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
-PUBLIC_FILES = {BUNDLE, HERO, READER_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
+PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
                 "docs/style.css", "tools/check_public.py", INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
 SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
@@ -61,7 +63,7 @@ class SiteCheck(HTMLParser):
     allowed_tags = set("html head meta title link body header nav a span div main section img h1 h2 h3 "
                        "p br figure figcaption strong small details summary pre code footer".split())
     allowed_attrs = set("alt aria-hidden aria-label aria-labelledby charset class content download "
-                        "fetchpriority href http-equiv id lang name rel src".split())
+                        "fetchpriority href http-equiv id lang name property rel src".split())
 
     def __init__(self, reader, release_names):
         super().__init__()
@@ -75,6 +77,10 @@ class SiteCheck(HTMLParser):
         self.expected_prompt = None if reader else PROMPT_TEXT
         self.in_prompt = False
         self.page_prompt = None
+        self.in_title = False
+        self.title = ""
+        self.description = ""
+        self.share_tags = {}
         self.links = SITE_LINKS
         if reader:
             self.allowed_tags = self.allowed_tags | {"aside", "input", "label", "noscript"}
@@ -91,6 +97,8 @@ class SiteCheck(HTMLParser):
         values = dict(attrs)
         if tag == "head":
             self.in_head = True
+        if tag == "title":
+            self.in_title = True
         if tag not in {"html", "head", "meta"} and not self.policy_seen:
             raise ValueError("Content policy must be early in the document head")
         if self.in_prompt:
@@ -108,6 +116,16 @@ class SiteCheck(HTMLParser):
             return
         if tag not in self.allowed_tags or len(values) != len(attrs):
             raise ValueError("Unexpected element or duplicate attribute on the public page")
+        if "property" in values or (values.get("name") or "").lower().startswith(("og:", "twitter:")):
+            attribute = "property" if "property" in values else "name"
+            key = values[attribute] or ""
+            prefix = "og:" if attribute == "property" else "twitter:"
+            if (tag != "meta" or not self.in_head or not key.startswith(prefix) or key in self.share_tags
+                    or set(values) != {attribute, "content"}):
+                raise ValueError("Unexpected or duplicate shared-link metadata")
+            self.share_tags[key] = values["content"]
+        if tag == "meta" and values.get("name") == "description":
+            self.description = values.get("content") or ""
         for name, value in attrs:
             if name not in self.allowed_attrs:
                 raise ValueError("Unexpected active or network attribute on the public page")
@@ -124,6 +142,8 @@ class SiteCheck(HTMLParser):
             self.policy_seen = True
 
     def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
         if tag == "textarea":
             self.in_prompt = False
         if tag == "script":
@@ -132,6 +152,8 @@ class SiteCheck(HTMLParser):
             self.in_head = False
 
     def handle_data(self, data):
+        if self.in_title:
+            self.title += data
         if self.in_prompt:
             self.page_prompt += data
         if self.in_script and data.strip():
@@ -143,6 +165,19 @@ class SiteCheck(HTMLParser):
             raise ValueError("Missing content policy or incorrect script count on the public page")
         if self.in_prompt or self.page_prompt != self.expected_prompt:
             raise ValueError("Displayed prompt differs from the reviewed download")
+        image = SITE_ROOT + "share-card.jpg"
+        alt = self.share_tags.get("og:image:alt") or ""
+        expected = {
+            "og:type": "website", "og:site_name": "Star Code", "og:title": self.title,
+            "og:description": self.description, "og:url": SITE_ROOT + ("code.html" if self.reader else ""),
+            "og:image": image, "og:image:type": "image/jpeg", "og:image:width": "1200",
+            "og:image:height": "630", "og:image:alt": alt, "twitter:card": "summary_large_image",
+            "twitter:title": self.title, "twitter:description": self.description,
+            "twitter:image": image, "twitter:image:alt": alt,
+        }
+        if (self.share_tags != expected or not all(value.strip() for value in (self.title, self.description, alt))
+                or any("://" in value for value in (self.title, self.description, alt))):
+            raise ValueError("Missing or incorrect shared-link metadata")
 
 
 def regular(path):
@@ -195,7 +230,7 @@ def audit(root, private_terms):
             raise ValueError("Distribution membership or manifest mismatch")
     if regular(root / INSTALL_PROMPT) != PROMPT_TEXT.encode():
         raise ValueError("Downloadable prompt differs from the official install text")
-    for name in PUBLIC_FILES - {HERO, BUNDLE}:
+    for name in PUBLIC_FILES - {HERO, BUNDLE, SHARE_CARD}:
         data = regular(root / name)
         check_text(name, data, private_terms)
         if name in {"docs/index.html", "docs/code.html"}:
@@ -228,6 +263,9 @@ def audit(root, private_terms):
     if (art[:4] != b"RIFF" or art[8:16] != b"WEBPVP8 " or int.from_bytes(art[4:8], "little") + 8 != len(art)
             or 20 + chunk_size + chunk_size % 2 != len(art) or hashlib.sha256(art).hexdigest() != HERO_SHA256):
         raise ValueError("Hero art differs from the visually reviewed metadata-free WebP")
+    card = regular(root / SHARE_CARD)
+    if not card.startswith(b"\xff\xd8") or not card.endswith(b"\xff\xd9") or pack.digest(card) != SHARE_CARD_SHA256:
+        raise ValueError("Share image differs from the reviewed 1200 by 630 JPEG")
     return len(expected)
 
 
