@@ -79,29 +79,29 @@
             </div>
           </figure>
           <figure class="chat-example" id="example-understand">
-            <figcaption>Example chat · Reading a stock counter</figcaption>
+            <figcaption>Example chat · Reading Star Code’s installer</figcaption>
             <div class="message person">
               <span class="speaker">You</span>
-              <p>What do these two lines in count.py mean?</p>
-              <pre aria-label="Original lines from examples/count.py"><code>def available(total, reserved):
-    return max(0, total - reserved)</code></pre>
+              <p>Can you explain this check in Star Code’s <code>install.py</code>?</p>
+              <pre aria-label="Lines 188 and 189 from install.py"><code>        if (project / name).exists():
+            raise InstallError(f"Existing file or directory blocks installation: {name}")</code></pre>
             </div>
             <div class="message assistant">
               <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
-              <p>The first line names a calculation called available. To use it, you give it two numbers, the total stock and the amount already reserved.</p>
-              <p>The second line subtracts the reserved amount. If you have 5 mugs and 2 are reserved, 3 are available. If more are reserved than you have, it returns 0.</p>
+              <p><code>project / name</code> is where Star Code plans to put a file. <code>exists()</code> asks whether a file or folder is already there.</p>
+              <p>If it is, setup stops and tells you which name caused the conflict. Your existing file stays in place.</p>
             </div>
           </figure>
           <figure class="chat-example" id="example-check">
-            <figcaption>Example chat · Checking a shopping list</figcaption>
+            <figcaption>Example chat · Testing Star Code’s file protection</figcaption>
             <div class="message person">
               <span class="speaker">You</span>
-              <p>I made a shopping list. How can I check that ticking an item works?</p>
+              <p>My project already has an <code>AGENTS.md</code> file with instructions I want to keep. Can you test what Star Code would do?</p>
             </div>
             <div class="message assistant">
               <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
-              <p>Add Apples and Bread to your list. Tick Apples. Only Apples should be crossed off, and Bread should still be unchecked.</p>
-              <p>Now untick Apples. Both items should be unchecked again.</p>
+              <p>I ran a fresh install in a test project that already had an <code>AGENTS.md</code> file. Setup stopped and named that file.</p>
+              <p>I compared the project before and after. The instructions matched byte for byte, and setup added no files.</p>
             </div>
           </figure>
         </div>
