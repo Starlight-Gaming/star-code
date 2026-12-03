@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Star Code evidence events v1",
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "strings": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+    "nonempty": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true, "minItems": 1},
+    "source": {"type": "string", "enum": ["executed", "static", "reported"]}
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "criterion"},
+        "revision": {"$ref": "#/$defs/text"},
+        "id": {"$ref": "#/$defs/text"},
+        "expectation": {"$ref": "#/$defs/text"},
+        "method": {"type": "string", "enum": ["executed", "static"]},
+        "owner": {"$ref": "#/$defs/text"},
+        "paths": {"$ref": "#/$defs/strings"}
+      },
+      "required": ["kind", "revision", "id", "expectation", "method", "owner", "paths"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "check"},
+        "revision": {"$ref": "#/$defs/text"},
+        "id": {"$ref": "#/$defs/text"},
+        "criterion": {"$ref": "#/$defs/text"},
+        "source": {"$ref": "#/$defs/source"},
+        "outcome": {"type": "string", "enum": ["passed", "failed", "skipped", "expected-failure", "blocked"]},
+        "observer": {"$ref": "#/$defs/text"},
+        "procedure": {"$ref": "#/$defs/text"},
+        "observation": {"$ref": "#/$defs/text"},
+        "limits": {"$ref": "#/$defs/strings"},
+        "artifact": {"$ref": "#/$defs/text"},
+        "exit_code": {"type": "integer"},
+        "resolves": {"$ref": "#/$defs/nonempty"}
+      },
+      "required": ["kind", "revision", "id", "criterion", "source", "outcome", "observer", "procedure", "observation", "limits"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "finding"},
+        "revision": {"$ref": "#/$defs/text"},
+        "cause": {"$ref": "#/$defs/text"},
+        "report": {"$ref": "#/$defs/text"},
+        "owner": {"$ref": "#/$defs/text"},
+        "expected": {"$ref": "#/$defs/text"},
+        "observed": {"$ref": "#/$defs/text"},
+        "impact": {"$ref": "#/$defs/text"},
+        "severity": {"type": "string", "enum": ["low", "moderate", "high", "critical"]},
+        "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+        "paths": {"$ref": "#/$defs/nonempty"},
+        "criterion": {"$ref": "#/$defs/text"},
+        "source": {"$ref": "#/$defs/source"},
+        "observer": {"$ref": "#/$defs/text"},
+        "artifact": {"$ref": "#/$defs/text"}
+      },
+      "required": ["kind", "revision", "cause", "report", "owner", "expected", "observed", "impact", "severity", "confidence", "paths", "criterion", "source", "observer"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "disposition"},
+        "revision": {"$ref": "#/$defs/text"},
+        "cause": {"$ref": "#/$defs/text"},
+        "status": {"type": "string", "enum": ["open", "accepted", "deferred", "rejected", "blocked", "fixed-pending-verification", "verified"]},
+        "reason": {"$ref": "#/$defs/text"},
+        "reviewer": {"$ref": "#/$defs/text"},
+        "check": {"$ref": "#/$defs/text"}
+      },
+      "required": ["kind", "revision", "cause", "status", "reason", "reviewer"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "revision"},
+        "revision": {"$ref": "#/$defs/text"},
+        "next_revision": {"$ref": "#/$defs/text"},
+        "source_owner": {"$ref": "#/$defs/text"},
+        "changed_paths": {"$ref": "#/$defs/strings"},
+        "complete_changes": {"type": "boolean"}
+      },
+      "required": ["kind", "revision", "next_revision", "source_owner", "changed_paths"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "signoff"},
+        "revision": {"$ref": "#/$defs/text"},
+        "reviewer": {"$ref": "#/$defs/text"},
+        "reviewed": {"$ref": "#/$defs/nonempty"},
+        "statement": {"$ref": "#/$defs/text"}
+      },
+      "required": ["kind", "revision", "reviewer", "reviewed", "statement"],
+      "additionalProperties": false
+    }
+  ]
+}

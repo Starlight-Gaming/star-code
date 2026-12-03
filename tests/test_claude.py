@@ -1,0 +1,78 @@
+import io
+import json
+from pathlib import Path
+import unittest
+from zipfile import ZipFile
+
+from adapters.claude import render
+
+
+class ClaudeAdapterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(__file__).resolve().parents[1]
+        cls.files = render(cls.root)
+        cls.registry = json.loads((cls.root / "shared/commands.json").read_text())
+
+    def test_upload_archive_matches_project_skills_and_routes(self):
+        with ZipFile(io.BytesIO(self.files["star-code-import/star-code.zip"])) as archive:
+            self.assertIsNone(archive.testzip())
+            manifest = json.loads(archive.read(".claude-plugin/plugin.json"))
+            self.assertEqual(manifest["name"], "star-code")
+            self.assertEqual(manifest["author"], {"name": "Star Code"})
+            self.assertEqual(archive.read("PROJECT-INSTRUCTIONS.txt"),
+                             self.files["star-code-import/project-instructions.txt"])
+            self.assertEqual(manifest["version"], self.registry["version"])
+            for name, skill in self.registry["commands"].items():
+                command = archive.read(f"commands/{name}.md")
+                self.assertIn("star-code:code-bounds", command.decode())
+                self.assertIn(f".claude/commands/star-{name}.md", self.files)
+                if skill not in ("quality", "status"):
+                    path = f"skills/{skill}/SKILL.md"
+                    self.assertEqual(archive.read(path), (self.root / path).read_bytes())
+                    self.assertEqual(archive.read(path), self.files[f".claude/{path}"])
+                    self.assertIn(f"star-code:{skill}".encode(), command)
+            self.assertFalse(any(key.startswith(("bin/", "hooks/")) for key in archive.namelist()))
+            self.assertEqual(self.files["star-code-import/star-code.zip"],
+                             render(self.root)["star-code-import/star-code.zip"])
+
+    def test_standing_rule_points_to_installed_sources_without_path_filters(self):
+        rule = self.files[".claude/rules/star-code.md"].decode()
+        self.assertFalse(rule.startswith("---"))
+        for name in ("code-bounds", "plain-english"):
+            path = f".claude/skills/{name}/SKILL.md"
+            self.assertIn(path, rule)
+            self.assertIn(path, self.files)
+            skill = self.files[path].decode().split("\n---\n", 1)[1]
+            first_paragraph = skill.strip().split("\n\n", 2)[1]
+            self.assertIn(first_paragraph, rule)
+            self.assertIn(first_paragraph, self.files["star-code-import/project-instructions.txt"].decode())
+
+    def test_onboarding_tool_and_start_menu_are_present_in_both_surfaces(self):
+        with ZipFile(io.BytesIO(self.files["star-code-import/star-code.zip"])) as archive:
+            account_rule = archive.read("PROJECT-INSTRUCTIONS.txt").decode()
+            account_start = archive.read("commands/start.md").decode()
+        local_rule = self.files[".claude/rules/star-code.md"].decode()
+        local_start = self.files[".claude/commands/star-start.md"].decode()
+        for rule in (account_rule, local_rule, local_start, account_start):
+            self.assertIn("Call `AskUserQuestion`", rule)
+            self.assertIn("That's completely okay. We can do this together.", rule)
+        for start in (local_start, account_start):
+            self.assertTrue(start.startswith("---\ndescription: Start a project"))
+            self.assertIn('argument-hint: "[your idea]"', start.split("\n---\n")[0])
+        self.assertIn(".claude/starcode.py --project . profile", local_rule)
+        self.assertIn("star-code:cross-code", account_rule)
+        self.assertNotIn(".claude/starcode.py", account_rule)
+
+    def test_never_coded_welcome_is_bound_to_the_first_native_question(self):
+        with ZipFile(io.BytesIO(self.files["star-code-import/star-code.zip"])) as archive:
+            account_start = archive.read("commands/start.md")
+        prefix = ("That's completely okay. We can do this together. "
+                  "You can select code from your project and ask me to explain what it does.")
+        for source in (self.files[".claude/rules/star-code.md"],
+                       self.files[".claude/commands/star-start.md"],
+                       self.files["star-code-import/project-instructions.txt"], account_start):
+            instructions = source.decode()
+            self.assertIn(f"begin `questions[0].question` with this exact prefix: {prefix}", instructions)
+            self.assertIn("Append the first unanswered onboarding question in that same field.", instructions)
+            self.assertIn("Show the welcome only once", instructions)

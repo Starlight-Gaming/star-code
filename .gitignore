@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.star-code/
+.star-code-*
+build/
+dist/
+*.app/
+*.dSYM/

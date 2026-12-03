@@ -1,0 +1,158 @@
+"""Audit a clean public checkout or exported Git tree using this trusted release checker."""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import unicodedata
+from html.parser import HTMLParser
+from zipfile import BadZipFile, ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pack
+
+
+BUNDLE = "docs/star-code-beta.zip"
+BUNDLE_SHA256 = "b79d7d3c8caebcfb6a03740c51be121e2b955c4abdf8ff92c79d11cd1a29e431"
+HERO = "docs/nebula.webp"
+HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
+PUBLIC_FILES = {BUNDLE, HERO, "docs/.nojekyll", "docs/index.html", "docs/style.css", "tools/check_public.py"}
+REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
+SITE_LINKS = {REPOSITORY, "star-code-beta.zip"} | {
+    f"{REPOSITORY}/blob/main/adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
+}
+CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+EXTRA_PRIVATE = re.compile(rb"(?i)(?:file:/{2}|/Volum[e]s/)[^\s\"')]+|github_pat_[a-z0-9_]{20,}|xox[baprs]-[\w-]{20,}")
+
+
+def folded(text):
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def check_text(name, data, private_terms):
+    text = folded(data.decode("utf-8"))
+    pack.inspect_text(name, data, ())
+    if EXTRA_PRIVATE.search(data) or any(term in text for term in private_terms):
+        raise ValueError(f"Privacy check failed in {name}")
+
+
+class SiteCheck(HTMLParser):
+    allowed_tags = set("html head meta title link body header nav a span div main section img h1 h2 h3 "
+                       "p br figure figcaption strong small details summary pre code footer".split())
+    allowed_attrs = set("alt aria-hidden aria-label aria-labelledby charset class content download "
+                        "fetchpriority href http-equiv id lang name rel src".split())
+
+    def __init__(self):
+        super().__init__()
+        self.policies = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag not in self.allowed_tags or len(values) != len(attrs):
+            raise ValueError("Unexpected element or duplicate attribute on the public page")
+        for name, value in attrs:
+            if name not in self.allowed_attrs:
+                raise ValueError("Unexpected active or network attribute on the public page")
+            if name == "src" and (tag != "img" or value != "nebula.webp"):
+                raise ValueError("Unexpected source on the public page")
+            if name == "href":
+                allowed = tag == "a" and (value in SITE_LINKS or (value or "").startswith("#"))
+                if not allowed and (tag != "link" or values.get("rel") != "stylesheet" or value != "style.css"):
+                    raise ValueError("Unexpected link on the public page")
+        if tag == "meta" and "http-equiv" in values:
+            if (values["http-equiv"] or "").lower() != "content-security-policy":
+                raise ValueError("Unexpected HTTP directive on the public page")
+            self.policies.append(values.get("content"))
+
+
+def regular(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Public tree contains a linked or special file")
+    return path.read_bytes()
+
+
+def check_tree(root, expected):
+    directories = {str(parent) for name in expected for parent in Path(name).parents}
+    seen = set()
+
+    def fail_walk(error):
+        raise error
+
+    for folder, children, files in os.walk(root, onerror=fail_walk):
+        current = Path(folder)
+        if current == root and ".git" in children:
+            children.remove(".git")
+        for child in children:
+            path = current / child
+            if path.is_symlink() or path.relative_to(root).as_posix() not in directories:
+                raise ValueError("Unexpected directory in public export")
+        seen.update((current / name).relative_to(root).as_posix() for name in files)
+    if seen != expected:
+        raise ValueError("Public export has missing or extra files")
+
+
+def audit(root, private_terms):
+    if any(path.is_symlink() for path in (root, *root.parents, root / "docs")):
+        raise ValueError("Choose an unlinked public export")
+    blob = regular(root / BUNDLE)
+    if hashlib.sha256(blob).hexdigest() != BUNDLE_SHA256:
+        raise ValueError("Public download differs from the reviewed release")
+    with ZipFile(io.BytesIO(blob)) as archive:
+        names = json.loads(archive.read(pack.INDEX))
+        expected = set(names) | PUBLIC_FILES
+        check_tree(root, expected)
+        for name in expected:
+            check_text("public filename", name.encode(), private_terms)
+        manifest = []
+        for name in names:
+            data = regular(root / name)
+            if data != archive.read(name):
+                raise ValueError(f"Source differs from the reviewed download in {name}")
+            check_text(name, data, private_terms)
+            manifest.append(f"{pack.digest(data)}  {name}\n")
+        if set(archive.namelist()) != set(names) | {pack.CHECKSUMS} or archive.read(pack.CHECKSUMS) != "".join(manifest).encode():
+            raise ValueError("Distribution membership or manifest mismatch")
+    for name in PUBLIC_FILES - {HERO, BUNDLE}:
+        data = regular(root / name)
+        check_text(name, data, private_terms)
+        if name == "docs/index.html":
+            page = SiteCheck()
+            page.feed(data.decode())
+            page.close()
+            if page.policies != [CSP]:
+                raise ValueError("Public page must include the reviewed static content policy")
+        if name == "docs/style.css" and re.search(rb"(?i)@import|(?:url|image-set|src)\s*\(|\\", data):
+            raise ValueError("External-resource syntax or escapes in the public stylesheet")
+        if name == "docs/.nojekyll" and data:
+            raise ValueError("Static site marker must be empty")
+    art = regular(root / HERO)
+    chunk_size = int.from_bytes(art[16:20], "little")
+    if (art[:4] != b"RIFF" or art[8:16] != b"WEBPVP8 " or int.from_bytes(art[4:8], "little") + 8 != len(art)
+            or 20 + chunk_size + chunk_size % 2 != len(art) or hashlib.sha256(art).hexdigest() != HERO_SHA256):
+        raise ValueError("Hero art differs from the visually reviewed metadata-free WebP")
+    return len(expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("export", type=Path, help="A clean public tree. Git metadata is checked separately.")
+    parser.add_argument("--private-terms-stdin", action="store_true", help="One private term per line; matches are never echoed.")
+    args = parser.parse_args()
+    terms = tuple(folded(line.strip()) for line in sys.stdin if line.strip()) if args.private_terms_stdin else ()
+    try:
+        count = audit(args.export.absolute(), terms)
+    except (OSError, UnicodeError, ValueError, BadZipFile) as error:
+        if isinstance(error, (OSError, UnicodeError)):
+            sys.exit("Public audit failed while reading the export")
+        sys.exit(str(error))
+    print(f"Verified {count} public files, the release archive and the static site.")
+
+
+if __name__ == "__main__":
+    main()

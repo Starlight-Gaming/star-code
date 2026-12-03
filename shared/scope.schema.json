@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Star Code scope and approval receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "run_id", "target", "revision", "generation", "instruction",
+    "source", "decision", "recorded_at", "status", "tasks", "actions", "sensitive", "roots",
+    "exclude", "conditions", "unattended", "until"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"$ref": "#/$defs/text"},
+    "target": {"$ref": "#/$defs/text"},
+    "revision": {"$ref": "#/$defs/text"},
+    "recorded_at": {"$ref": "#/$defs/utc"},
+    "generation": {"type": "integer", "minimum": 1},
+    "instruction": {"$ref": "#/$defs/text"},
+    "source": {"const": "owner"},
+    "decision": {"$ref": "#/$defs/text"},
+    "last_decision": {"$ref": "#/$defs/text"},
+    "status": {"enum": ["active", "paused", "revoked", "complete"]},
+    "tasks": {"$ref": "#/$defs/requiredNames"},
+    "actions": {"$ref": "#/$defs/actions", "minItems": 1},
+    "sensitive": {"$ref": "#/$defs/actions"},
+    "roots": {"$ref": "#/$defs/paths", "minItems": 1},
+    "exclude": {"$ref": "#/$defs/paths"},
+    "rules": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["tasks", "roots", "actions"],
+        "properties": {
+          "tasks": {"$ref": "#/$defs/requiredNames"},
+          "roots": {"$ref": "#/$defs/paths", "minItems": 1},
+          "actions": {"$ref": "#/$defs/actions", "minItems": 1}
+        }
+      }
+    },
+    "conditions": {"$ref": "#/$defs/names"},
+    "unattended": {"type": "boolean"},
+    "until": {"anyOf": [{"type": "null"}, {"const": "tasks-complete"}, {"$ref": "#/$defs/utc"}]}
+  },
+  "allOf": [{
+    "if": {"properties": {"unattended": {"const": true}}},
+    "then": {"properties": {"until": {"anyOf": [{"const": "tasks-complete"}, {"$ref": "#/$defs/utc"}]}}}
+  }],
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "utc": {"type": "string", "format": "date-time", "pattern": "(Z|\\+00:00)$"},
+    "names": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+    "requiredNames": {"$ref": "#/$defs/names", "minItems": 1},
+    "paths": {
+      "type": "array", "uniqueItems": true, "items": {
+        "type": "string", "minLength": 1,
+        "description": "Canonical portable project-relative path, or . for the root. Runtime validation also checks individual path components and reserved device names."
+      }
+    },
+    "actions": {
+      "type": "array", "uniqueItems": true,
+      "items": {"enum": [
+        "read", "write", "test", "cleanup", "compress", "install", "remove", "delete",
+        "commit", "push", "publish", "merge", "rewrite-history", "external-write",
+        "device", "system-change"
+      ]}
+    }
+  }
+}

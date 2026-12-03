@@ -1,0 +1,7 @@
+# Post-cleanup handoff
+
+Return one coherent handoff to the existing coordinator. Include the authorized scope, current source identity (with working edits), tested baseline, exact skill version, full change inventory, affected symbols and callers, factual before/after responsibilities and tests that exercise each preserved contract. Identify retained or moved comments, map corrections and known gaps. If size was a goal, compare equivalent snapshots and distinguish moved code, removed duplication, added tests or docs and total size.
+
+Supply each verifier with repeatable inputs, prerequisites, authorized test effects and evidence locations. Compare outputs, failure precedence, persisted bytes, side-effect order, lifetimes and any measured performance budget that the edit touched. Run the original reproductions and relevant integrated checks on the combined candidate. Record skipped or blocked checks and pre-existing failures. Identify locally executed checks, static inspection and reported results separately.
+
+In the owner summary, explain what was difficult to follow and how the revised implementation addresses it. In the engineering evidence, state the actual recheck verdict and source identity. If source was checked but packaging or installation was never exercised, identify those separate gaps. Stop after this recheck. A further pass depends on authority and a specific remaining criterion.

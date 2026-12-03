@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Star Code helps you build your first coding project with plain-English guidance in your coding assistant.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Star Code · Build your first coding project</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <nav class="shell navigation" aria-label="Main navigation">
+      <a class="wordmark" href="#main" aria-label="Star Code home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
+      <div class="nav-links">
+        <a href="#first-chat">First conversation</a>
+        <a href="#setup">Setup</a>
+        <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="welcome">
+      <img class="hero-art" src="nebula.webp" alt="" fetchpriority="high">
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <h1 id="welcome">What would you love to build?</h1>
+          <p>Star Code helps you make your first coding project. Tell your coding assistant what you have in mind, and work through one small step at a time.</p>
+          <a class="button" href="#setup">Set up Star Code <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="conversation" id="first-chat" aria-labelledby="conversation-title">
+      <div class="shell split">
+        <div class="section-copy">
+          <h2 id="conversation-title">Start with a conversation.</h2>
+          <p>Once Star Code is set up, open a fresh chat in your project and describe your idea. Your assistant asks about the choices you still need to make.</p>
+          <p>Pick an answer, type your own, or skip. You decide whether to save your choices for the next chat.</p>
+        </div>
+        <figure class="chat-example">
+          <figcaption>Example chat</figcaption>
+          <div class="message person">
+            <span class="speaker">You</span>
+            <p>I’ve never coded. I want to make a bird journal using Python.</p>
+          </div>
+          <div class="message assistant">
+            <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+            <p>That's completely okay. We can do this together. Where would you like to use your bird journal?</p>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <div class="shell split setup-grid">
+        <div class="section-copy">
+          <h2 id="setup-title">Set up your app.</h2>
+          <p>Download and unzip the beta, then rename the unzipped folder <strong>Star Code</strong>. Next to it, create an empty folder named <strong>My Project</strong>. That’s where your own project will live.</p>
+          <a class="button download" href="star-code-beta.zip" download>Download Star Code <span aria-hidden="true">↓</span></a>
+          <small>ZIP download · 0.1.0-beta.2</small>
+        </div>
+        <div class="installers">
+          <h3>Choose your coding app</h3>
+          <p>Open a terminal in the folder that contains both <strong>Star Code</strong> and <strong>My Project</strong>. You’ll need Python 3.9 or later. Run the preview line first to see which files will be added. Run the install line when you’re ready.</p>
+          <details name="app">
+            <summary>ChatGPT Desktop <small>Codex</small></summary>
+            <div class="instructions">
+              <pre aria-label="Codex setup commands"><code>python3 -B "Star Code/install.py" preview chatgpt "My Project"
+python3 -B "Star Code/install.py" install chatgpt "My Project"</code></pre>
+              <p>Open <strong>My Project</strong> in Codex and start a new chat. To add Star Code to the plugin picker, open Plugins, select Star Code from the Star Code marketplace, and click Install.</p>
+              <a href="https://github.com/Starlight-Gaming/star-code/blob/main/adapters/CHATGPT.md">Full ChatGPT Desktop guide <span aria-hidden="true">↗</span></a>
+            </div>
+          </details>
+          <details name="app">
+            <summary>Claude Desktop <small>Code</small></summary>
+            <div class="instructions">
+              <pre aria-label="Claude Code setup commands"><code>python3 -B "Star Code/install.py" preview claude "My Project"
+python3 -B "Star Code/install.py" install claude "My Project"</code></pre>
+              <p>In the Code view, open a new local session and choose <strong>My Project</strong> as the folder. Describe your idea in the chat.</p>
+              <a href="https://github.com/Starlight-Gaming/star-code/blob/main/adapters/CLAUDE.md">Full Claude Desktop guide <span aria-hidden="true">↗</span></a>
+            </div>
+          </details>
+          <details name="app">
+            <summary>Google Antigravity</summary>
+            <div class="instructions">
+              <pre aria-label="Antigravity setup commands"><code>python3 -B "Star Code/install.py" preview antigravity "My Project"
+python3 -B "Star Code/install.py" install antigravity "My Project"</code></pre>
+              <p>Add <strong>My Project</strong> as a local project in Antigravity. In Customizations, check that Star Code is enabled under Installed. Open a fresh conversation in the project and describe your idea.</p>
+              <a href="https://github.com/Starlight-Gaming/star-code/blob/main/adapters/ANTIGRAVITY.md">Full Antigravity guide <span aria-hidden="true">↗</span></a>
+            </div>
+          </details>
+          <details name="app">
+            <summary>OpenCode</summary>
+            <div class="instructions">
+              <pre aria-label="OpenCode setup commands"><code>python3 -B "Star Code/install.py" preview opencode "My Project"
+python3 -B "Star Code/install.py" install opencode "My Project"</code></pre>
+              <p>Open <strong>My Project</strong> in OpenCode Desktop, or start the terminal client in that folder. Start a fresh session and share your idea.</p>
+              <a href="https://github.com/Starlight-Gaming/star-code/blob/main/adapters/OPENCODE.md">Full OpenCode guide <span aria-hidden="true">↗</span></a>
+            </div>
+          </details>
+          <p class="install-note">On Windows, use <code>py -3</code> in place of <code>python3</code> if your Python installation uses the Windows launcher.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell footer-inner">
+      <span class="wordmark"><span class="mark" aria-hidden="true">✦</span>Star Code</span>
+      <a href="https://github.com/Starlight-Gaming/star-code">View the project on GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </footer>
+</body>
+</html>

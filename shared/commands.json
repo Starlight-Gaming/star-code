@@ -1,0 +1,17 @@
+{
+  "version": "0.1.0-beta.2",
+  "commands": {
+    "start": "cross-code",
+    "design": "code-design",
+    "structure": "code-structure",
+    "clean": "clean-code",
+    "test": "code-tester",
+    "review": "code-requests",
+    "bounds": "code-bounds",
+    "explain": "plain-english",
+    "hygiene": "code-hygiene",
+    "compression": "code-compression",
+    "quality": "quality",
+    "status": "status"
+  }
+}

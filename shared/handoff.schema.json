@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Star Code workflow handoff, version 1",
+  "type": "object",
+  "required": ["schema_version", "run_id", "target", "revision", "source_owner", "sequence", "skill", "skill_version", "maturity", "next_owner", "foundations", "approval", "tasks", "requirements", "coverage", "findings", "signoff"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "target": {"type": "string", "minLength": 1},
+    "revision": {"type": "string", "minLength": 1},
+    "source_owner": {"type": "string", "minLength": 1},
+    "sequence": {"type": "integer", "minimum": 0},
+    "skill": {"enum": ["code-bounds", "plain-english", "cross-code", "code-design", "code-structure", "clean-code", "code-tester", "code-requests", "code-hygiene", "code-compression"]},
+    "skill_version": {"const": "0.1.0-beta.2"},
+    "maturity": {"const": "beta"},
+    "next_owner": {"type": "string", "minLength": 1},
+    "foundations": {"const": ["code-bounds", "plain-english"]},
+    "approval": {"anyOf": [{"type": "null"}, {"$ref": "scope.schema.json"}]},
+    "tasks": {"type": "object"},
+    "requirements": {"type": "object"},
+    "coverage": {"type": "array"},
+    "findings": {"type": "object"},
+    "signoff": {"type": ["object", "null"]}
+  },
+  "additionalProperties": false
+}
