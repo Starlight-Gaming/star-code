@@ -30,15 +30,17 @@ INSTALL_HELPER = "docs/install-star-code.py"
 INSTALL_RECIPE = "docs/install.txt"
 INSTALL_PROMPT = "docs/install-prompt.txt"
 INSTALL_SHA256 = {
-    INSTALL_SCRIPT: "6e9e5e56ec248bb1237290bbd64412aeca6cea27a4d85bb0be71e0903ee51b63",
+    INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
     INSTALL_HELPER: "0bf2786552df9666e20fc24789d4216e8f560f7eea718697d306ab92216c8192",
     INSTALL_RECIPE: "b5fabd8eb547b5d15f0f66b41a62e6df7134b9e90d24ec237a9edb347e642ba8",
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
 PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
-                "docs/style.css", "tools/check_public.py", INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT}
+                "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
+                INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
+MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.1.0-beta.2-manual.1"
 SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
@@ -71,6 +73,7 @@ class SiteCheck(HTMLParser):
         self.reader = reader
         self.policy_seen = False
         self.script_count = 0
+        self.manual_link_count = 0
         self.script_name = "code.js" if reader else "install.js"
         self.in_script = False
         self.in_head = False
@@ -90,8 +93,8 @@ class SiteCheck(HTMLParser):
             self.links |= {f"code.html?file={name}" for name in release_names}
         else:
             self.allowed_tags = self.allowed_tags | {"button", "label", "textarea"}
-            self.allowed_attrs = self.allowed_attrs | set("draggable for hidden readonly role rows spellcheck type".split())
-            self.links = SITE_LINKS | {"install-prompt.txt"}
+            self.allowed_attrs = self.allowed_attrs | set("aria-controls draggable for hidden readonly role rows spellcheck type".split())
+            self.links = SITE_LINKS | {"install-prompt.txt", MANUAL_RELEASE}
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -135,6 +138,8 @@ class SiteCheck(HTMLParser):
                 allowed = tag == "a" and (value in self.links or (value or "").startswith("#"))
                 if not allowed and (tag != "link" or values.get("rel") != "stylesheet" or value != "style.css"):
                     raise ValueError("Unexpected link on the public page")
+                if value == MANUAL_RELEASE:
+                    self.manual_link_count += 1
         if tag == "meta" and "http-equiv" in values:
             if ((values["http-equiv"] or "").lower() != "content-security-policy" or
                     values.get("content") != self.policy or not self.in_head or self.policy_seen):
@@ -163,6 +168,8 @@ class SiteCheck(HTMLParser):
         super().close()
         if not self.policy_seen or self.script_count != 1:
             raise ValueError("Missing content policy or incorrect script count on the public page")
+        if not self.reader and self.manual_link_count != 1:
+            raise ValueError("Homepage must link to the manual release exactly once")
         if self.in_prompt or self.page_prompt != self.expected_prompt:
             raise ValueError("Displayed prompt differs from the reviewed download")
         image = SITE_ROOT + "share-card.jpg"

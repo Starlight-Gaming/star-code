@@ -31,7 +31,7 @@
     <nav class="shell navigation" aria-label="Main navigation">
       <a class="wordmark" href="#main" aria-label="Star Code home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
       <div class="nav-links">
-        <a href="#first-chat">First conversation</a>
+        <a href="#first-chat">Examples</a>
         <a href="#setup">Install</a>
         <a href="code.html">Browse code</a>
         <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code">GitHub <span aria-hidden="true">↗</span></a>
@@ -46,27 +46,10 @@
         <div class="hero-copy">
           <h1 id="welcome">What would you love to build?</h1>
           <p>Star Code helps you turn an idea into your first coding project, one small step at a time.</p>
-          <section class="prompt-kit" id="setup" aria-labelledby="prompt-title">
-            <h2 id="prompt-title">Install with one prompt.</h2>
-            <p>Open your project in Codex, Claude Code, Antigravity, or OpenCode. Send the prompt below in the project chat. Copy and paste it, or drag it in if your app accepts dropped text.</p>
-            <div class="prompt-source">
-              <div class="prompt-labels">
-                <label for="install-prompt">Install prompt</label>
-                <span id="drag-prompt" draggable="true" hidden><span aria-hidden="true">⠿</span> Drag prompt</span>
-              </div>
-              <textarea id="install-prompt" readonly rows="3" spellcheck="false">Install Star Code in this project using the official setup at https://starlight-gaming.github.io/star-code/install.txt</textarea>
-            </div>
-            <div class="prompt-actions">
-              <button class="button copy-prompt" id="copy-prompt" type="button" hidden>Copy install prompt</button>
-              <a href="install-prompt.txt" download>Download prompt <span aria-hidden="true">↓</span></a>
-            </div>
-            <p id="prompt-status" role="status"></p>
-            <p class="prompt-requirements">Setup needs a project folder on your computer, Python 3.9 or later, and your permission to download Star Code and add its files.</p>
-          </section>
-          <nav class="hero-alternatives" aria-label="More ways to get started">
-            <a href="#manual-setup">Manual setup</a>
-            <a href="code.html">Browse the code <span aria-hidden="true">→</span></a>
-          </nav>
+          <div class="actions">
+            <a class="button" href="#first-chat">Explore examples</a>
+            <a class="browse-link" href="code.html">Browse the code <span aria-hidden="true">→</span></a>
+          </div>
         </div>
       </div>
     </section>
@@ -74,76 +57,88 @@
     <section class="conversation" id="first-chat" aria-labelledby="conversation-title">
       <div class="shell split">
         <div class="section-copy">
-          <h2 id="conversation-title">Start with a conversation.</h2>
-          <p>Once Star Code is set up, open a fresh chat in your project and describe your idea. Your assistant asks about the choices you still need to make.</p>
+          <h2 id="conversation-title">Start with a conversation</h2>
+          <p>Once Star Code is set up, open a fresh chat in your project. Tell it what you’d like to make, ask what a line of code means, or work out how to check something you built.</p>
           <p>Pick an answer, type your own, or skip. You decide whether to save your choices for the next chat.</p>
         </div>
-        <figure class="chat-example">
-          <figcaption>Example chat</figcaption>
-          <div class="message person">
-            <span class="speaker">You</span>
-            <p>I’ve never coded. I want to make a bird journal using Python.</p>
+        <div class="example-gallery">
+          <div class="example-tabs" id="example-tabs" role="tablist" aria-label="Conversation examples" hidden>
+            <button type="button" id="tab-start" role="tab" aria-controls="example-start">Start a project</button>
+            <button type="button" id="tab-understand" role="tab" aria-controls="example-understand">Understand code</button>
+            <button type="button" id="tab-check" role="tab" aria-controls="example-check">Check your work</button>
           </div>
-          <div class="message assistant">
-            <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
-            <p>That's completely okay. We can do this together. Where would you like to use your bird journal?</p>
-          </div>
-        </figure>
+          <figure class="chat-example" id="example-start">
+            <figcaption>Example chat</figcaption>
+            <div class="message person">
+              <span class="speaker">You</span>
+              <p>I’ve never coded. I want to make a bird journal using Python.</p>
+            </div>
+            <div class="message assistant">
+              <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+              <p>That's completely okay. We can do this together. Where would you like to use your bird journal?</p>
+            </div>
+          </figure>
+          <figure class="chat-example" id="example-understand">
+            <figcaption>Example chat · Reading a stock counter</figcaption>
+            <div class="message person">
+              <span class="speaker">You</span>
+              <p>What do these two lines in count.py mean?</p>
+              <pre aria-label="Original lines from examples/count.py"><code>def available(total, reserved):
+    return max(0, total - reserved)</code></pre>
+            </div>
+            <div class="message assistant">
+              <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+              <p>The first line names a calculation called available. To use it, you give it two numbers, the total stock and the amount already reserved.</p>
+              <p>The second line subtracts the reserved amount. If you have 5 mugs and 2 are reserved, 3 are available. If more are reserved than you have, it returns 0.</p>
+            </div>
+          </figure>
+          <figure class="chat-example" id="example-check">
+            <figcaption>Example chat · Checking a shopping list</figcaption>
+            <div class="message person">
+              <span class="speaker">You</span>
+              <p>I made a shopping list. How can I check that ticking an item works?</p>
+            </div>
+            <div class="message assistant">
+              <span class="speaker"><span aria-hidden="true">✦</span> Star Code</span>
+              <p>Add Apples and Bread to your list. Tick Apples. Only Apples should be crossed off, and Bread should still be unchecked.</p>
+              <p>Now untick Apples. Both items should be unchecked again.</p>
+            </div>
+          </figure>
+        </div>
       </div>
     </section>
 
-    <section class="setup" id="manual-setup" aria-labelledby="setup-title">
-      <div class="shell split setup-grid">
+    <section class="setup" id="setup" aria-labelledby="prompt-title">
+      <div class="shell split">
         <div class="section-copy">
-          <h2 id="setup-title">Install by hand.</h2>
-          <p>Download and unzip the beta, then rename the unzipped folder <strong>Star Code</strong>. Next to it, create an empty folder named <strong>My Project</strong>. That’s where your own project will live.</p>
-          <div class="actions setup-actions">
-            <a class="button download" href="star-code-beta.zip" download>Download Star Code <span aria-hidden="true">↓</span></a>
-            <a class="browse-link" href="code.html">Browse the code <span aria-hidden="true">→</span></a>
+          <h2 id="prompt-title">Install with one prompt</h2>
+          <p>Open your project folder in your coding assistant. Copy the prompt and send it in that project’s chat. You can also drag it into a chat that accepts dropped text.</p>
+          <p class="prompt-requirements">Setup needs a project folder on your computer, Python 3.9 or later, and your permission to download Star Code and add its files.</p>
+        </div>
+        <div class="prompt-kit">
+          <div class="prompt-source">
+            <div class="prompt-labels">
+              <label for="install-prompt">Install prompt</label>
+              <span id="drag-prompt" draggable="true" hidden><span aria-hidden="true">⠿</span> Drag prompt</span>
+            </div>
+            <textarea id="install-prompt" readonly rows="3" spellcheck="false">Install Star Code in this project using the official setup at https://starlight-gaming.github.io/star-code/install.txt</textarea>
           </div>
-          <small>ZIP download · 0.1.0-beta.2</small>
+          <div class="prompt-actions">
+            <button class="button copy-prompt" id="copy-prompt" type="button" hidden>Copy install prompt</button>
+            <a href="install-prompt.txt" download>Download prompt <span aria-hidden="true">↓</span></a>
+          </div>
+          <p id="prompt-status" role="status"></p>
         </div>
-        <div class="installers">
-          <h3>Choose your coding app</h3>
-          <p>Open a terminal in the folder that contains both <strong>Star Code</strong> and <strong>My Project</strong>. You’ll need Python 3.9 or later. Run the preview line first to see which files will be added. Run the install line when you’re ready.</p>
-          <details name="app">
-            <summary>ChatGPT Desktop <small>Codex</small></summary>
-            <div class="instructions">
-              <pre aria-label="Codex setup commands"><code>python3 -B "Star Code/install.py" preview chatgpt "My Project"
-python3 -B "Star Code/install.py" install chatgpt "My Project"</code></pre>
-              <p>Open <strong>My Project</strong> in Codex and start a new chat. To add Star Code to the plugin picker, open Plugins, select Star Code from the Star Code marketplace, and click Install.</p>
-              <a href="code.html?file=adapters/CHATGPT.md">Full ChatGPT Desktop guide <span aria-hidden="true">→</span></a>
-            </div>
-          </details>
-          <details name="app">
-            <summary>Claude Desktop <small>Code</small></summary>
-            <div class="instructions">
-              <pre aria-label="Claude Code setup commands"><code>python3 -B "Star Code/install.py" preview claude "My Project"
-python3 -B "Star Code/install.py" install claude "My Project"</code></pre>
-              <p>In the Code view, open a new local session and choose <strong>My Project</strong> as the folder. Describe your idea in the chat.</p>
-              <a href="code.html?file=adapters/CLAUDE.md">Full Claude Desktop guide <span aria-hidden="true">→</span></a>
-            </div>
-          </details>
-          <details name="app">
-            <summary>Google Antigravity</summary>
-            <div class="instructions">
-              <pre aria-label="Antigravity setup commands"><code>python3 -B "Star Code/install.py" preview antigravity "My Project"
-python3 -B "Star Code/install.py" install antigravity "My Project"</code></pre>
-              <p>Add <strong>My Project</strong> as a local project in Antigravity. In Customizations, check that Star Code is enabled under Installed. Open a fresh conversation in the project and describe your idea.</p>
-              <a href="code.html?file=adapters/ANTIGRAVITY.md">Full Antigravity guide <span aria-hidden="true">→</span></a>
-            </div>
-          </details>
-          <details name="app">
-            <summary>OpenCode</summary>
-            <div class="instructions">
-              <pre aria-label="OpenCode setup commands"><code>python3 -B "Star Code/install.py" preview opencode "My Project"
-python3 -B "Star Code/install.py" install opencode "My Project"</code></pre>
-              <p>Open <strong>My Project</strong> in OpenCode Desktop, or start the terminal client in that folder. Start a fresh session and share your idea.</p>
-              <a href="code.html?file=adapters/OPENCODE.md">Full OpenCode guide <span aria-hidden="true">→</span></a>
-            </div>
-          </details>
-          <p class="install-note">On Windows, use <code>py -3</code> in place of <code>python3</code> if your Python installation uses the Windows launcher.</p>
+      </div>
+    </section>
+
+    <section class="manual-setup" id="manual-setup" aria-labelledby="setup-title">
+      <div class="shell manual-inner">
+        <div class="section-copy">
+          <h2 id="setup-title">Or install by hand</h2>
+          <p>Choose the download for your coding app on GitHub.</p>
         </div>
+        <a class="button" href="https://github.com/Starlight-Gaming/star-code/releases/tag/v0.1.0-beta.2-manual.1">Download Star Code</a>
       </div>
     </section>
   </main>
