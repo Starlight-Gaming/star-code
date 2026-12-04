@@ -35,7 +35,9 @@ def _archive(files):
 
 def _command(name, skill, foundations, protocol, local, onboarding):
     if name == "quality":
-        action = protocol
+        # protocol.md links its schemas as siblings; from commands/ they must point at shared/.
+        shared = ".claude/shared/" if local else "../shared/"
+        action = re.sub(r"\]\(([a-z]+\.schema\.json)\)", lambda link: f"]({shared}{link[1]})", protocol)
     elif name == "status":
         action = (
             "Read the current project profile and scope, findings and coverage records "

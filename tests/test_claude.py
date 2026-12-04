@@ -76,3 +76,18 @@ class ClaudeAdapterTests(unittest.TestCase):
             self.assertIn(f"begin `questions[0].question` with this exact prefix: {prefix}", instructions)
             self.assertIn("Append the first unanswered onboarding question in that same field.", instructions)
             self.assertIn("Show the welcome only once", instructions)
+
+    def test_quality_command_schema_links_resolve_from_the_command_folder(self):
+        local = self.files[".claude/commands/star-quality.md"].decode()
+        with ZipFile(io.BytesIO(self.files["star-code-import/star-code.zip"])) as archive:
+            account = archive.read("commands/quality.md").decode()
+            members = set(archive.namelist())
+        for schema in ("scope", "evidence", "handoff"):
+            name = f"{schema}.schema.json"
+            self.assertIn(f"](.claude/shared/{name})", local)
+            self.assertIn(f".claude/shared/{name}", self.files)
+            self.assertIn(f"](../shared/{name})", account)
+            self.assertIn(f"shared/{name}", members)
+        for text in (local, account):
+            for schema in ("scope", "evidence", "handoff"):
+                self.assertNotIn(f"]({schema}.schema.json)", text)
