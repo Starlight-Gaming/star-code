@@ -15,7 +15,10 @@ For the manual setup, run these commands from the extracted bundle, replacing `P
 ```sh
 python3 -B install.py preview manual "PROJECT"
 python3 -B install.py install manual "PROJECT"
+python3 -B install.py upgrade manual "PROJECT"
 ```
+
+When an existing project already has an `AGENTS.md` (for Codex or OpenCode), pass `--merge-instructions` to append Star Code inside `<!-- star-code:start -->` / `<!-- star-code:end -->` markers while preserving your existing rules untouched.
 
 Open the generated `star-code/START.md` in your project and add its foundation paragraph to your environment's project instructions. A conversation-only environment can accept the instructions and selected skill files at the beginning of a chat. Describe your idea in your own words. If you have already picked a platform or language, include it. Onboarding asks only for the choices it still needs.
 
@@ -48,6 +51,9 @@ From the extracted bundle, preview an onboarding response against an existing pr
 python3 -B starcode.py --project "PROJECT" start "A stock counter for the web" --platform web --experience never --language recommend
 python3 -B starcode.py --project "PROJECT" ask "Help me understand the next step."
 python3 -B starcode.py --project "PROJECT" status
+python3 -B starcode.py --project "PROJECT" workflow morning
+python3 -B starcode.py --project "PROJECT" audit instructions
+python3 -B starcode.py --project "PROJECT" audit shortcuts
 ```
 
 Try the read-only source selection on the bundled synthetic example. The terminal prints the exact lines and gives the receiving host instructions for the explanation. A host can also supply its already-grounded text with `--explanation`.
@@ -58,14 +64,15 @@ python3 -B starcode.py --project examples explain count.py 1 2
 
 The [workflow protocol](shared/protocol.md) covers the private project record, approvals, coverage, findings, handoffs and the morning summary. Each skill includes its own instructions and focused references. You can give an environment a single specialist with the two foundations. The conventional public and internal project maps, when needed, are `API_MAP.md` and `CODE_MAP.md`.
 
-## Removal and verification
+## Removal, verification and license
 
-Use the **same extracted bundle** to remove the setup. It checks the recorded file hashes and reports conflicts. Remove any instructions you manually added using that host's guide. Keep your project profile and workflow evidence for as long as you need them.
+Remove an installation with `install.py uninstall`; it validates the signed project receipt, protects modified files and restores any delimited merged `AGENTS.md` section cleanly. Keep your project profile and workflow evidence for as long as you need them.
 
 ```sh
 python3 -B install.py uninstall manual "PROJECT"
 python3 -B -m unittest discover -s tests
+python3 -B tests/synthetic_bench.py --mode deterministic
 python3 -B pack.py verify "PATH-TO-BETA.zip"
 ```
 
-Run tests from a disposable extracted copy. They create and remove synthetic directories there. The local installer uses hard links for exclusive file creation and recovery. Its destination must support hard links and keep the generated files on one filesystem. The archive includes an explicit file list and a SHA-256 digest for each listed file. Building with the same compression runtime reproduces the archive. See the [integration guide](adapters/README.md) for evidence from each launch platform.
+Run tests from a disposable extracted copy. They create and remove synthetic directories there. The local installer uses hard links for exclusive file creation and recovery. Its destination must support hard links and keep the generated files on one filesystem. `pack.py verify` checks exact archive membership, metadata, `MANIFEST.sha256` digests and privacy rules across operating systems; pass `--strict-repro` when also checking identical compressor bytes on the same zlib runtime. Star Code is released under the [MIT License](LICENSE), which ships inside every bundle and adapter render. See the [integration guide](adapters/README.md) for evidence from each launch platform.

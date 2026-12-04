@@ -1,6 +1,7 @@
 [
   ".gitignore",
   "CHANGELOG.md",
+  "LICENSE",
   "README.md",
   "adapters/ANTIGRAVITY.md",
   "adapters/CHATGPT.md",
@@ -60,6 +61,7 @@
   "skills/plain-english/SKILL.md",
   "skills/plain-english/references/responses.md",
   "starcode.py",
+  "tests/synthetic_bench.py",
   "tests/test_antigravity.py",
   "tests/test_chatgpt.py",
   "tests/test_chatgpt_native.py",
@@ -67,6 +69,8 @@
   "tests/test_experience.py",
   "tests/test_install.py",
   "tests/test_opencode.py",
+  "tests/test_overhaul.py",
   "tests/test_package.py",
+  "tests/test_surface_gate.py",
   "tests/test_workflow.py"
 ]
