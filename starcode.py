@@ -605,8 +605,10 @@ def _print_release_result(command, result, as_json=False):
     status = result.get("status", "")
     if command == "update":
         if status in {"up-to-date", "update-available"}:
-            print(f"Installed: Star Code {result['installed_version']} ({result['adapter']})")
-            print(f"Latest compatible official release: {result['latest_version']}" + (f" ({result['latest_date']})" if result.get("latest_date") else ""))
+            inst_label = result.get("installed_display") or result["installed_version"]
+            latest_label = result.get("latest_display") or result["latest_version"]
+            print(f"Installed: Star Code {inst_label} ({result['adapter']})")
+            print(f"Latest compatible official release: {latest_label}" + (f" ({result['latest_date']})" if result.get("latest_date") else ""))
             print("Status:", "Up to date." if status == "up-to-date" else "Update available.")
             if result.get("changelog"):
                 print("Changelog:")
@@ -618,7 +620,8 @@ def _print_release_result(command, result, as_json=False):
         return
     if command == "versions":
         if status == "ok":
-            print(f"Installed: Star Code {result['installed_version']} ({result['adapter']})")
+            inst_label = result.get("installed_display") or result["installed_version"]
+            print(f"Installed: Star Code {inst_label} ({result['adapter']})")
             print("Compatible official versions:")
             for idx, item in enumerate(result["compatible"], 1):
                 tags = []
@@ -629,11 +632,13 @@ def _print_release_result(command, result, as_json=False):
                 elif item["direction"] == "downgrade":
                     tags.append("older")
                 suffix = f" ({', '.join(tags)})" if tags else ""
-                print(f"  {idx}. {item['version']}{suffix}" + (f" · {item['date']}" if item.get("date") else ""))
+                ver_label = item.get("display_version") or item["version"]
+                print(f"  {idx}. {ver_label}{suffix}" + (f" · {item['date']}" if item.get("date") else ""))
             if result.get("incompatible"):
                 print("Incompatible versions (held):")
                 for item in result["incompatible"]:
-                    print(f"  - {item['version']}: " + "; ".join(item["reasons"]))
+                    ver_label = item.get("display_version") or item["version"]
+                    print(f"  - {ver_label}: " + "; ".join(item["reasons"]))
             print("Run `versions --select VERSION` to preview a version, or add `--apply` after approving the preview.")
             return
         print(result.get("message", f"Version listing returned {status}."))

@@ -168,16 +168,21 @@ def _project_lock(project: Path):
 
 
 def parse_version(text: str) -> tuple:
-    """Parse SemVer + optional beta/pre-release tag into a sortable tuple."""
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", str(text).strip())
+    """Parse 2-part (v0.2) or 3-part SemVer (0.2.0, 0.1.0-beta.3) into a sortable tuple."""
+    match = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?", str(text).strip())
     if not match:
         raise ReleaseError(f"Unrecognized version format: {text!r}")
-    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    major, minor = int(match.group(1)), int(match.group(2))
+    patch = int(match.group(3)) if match.group(3) is not None else 0
     pre = match.group(4)
     if pre is None:
         return (major, minor, patch, 1, ())
     parts = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre.split("."))
     return (major, minor, patch, 0, parts)
+
+
+def _display_version(entry: dict) -> str:
+    return str(entry.get("display_version") or entry["version"])
 
 
 def parse_python_version(text: str) -> tuple[int, ...]:
@@ -398,7 +403,7 @@ def _verify_and_extract_archive(archive_bytes: bytes, entry: dict, dest: Path) -
         if members["MANIFEST.sha256"] != expected_manifest:
             raise ReleaseError("Archive MANIFEST.sha256 checksums do not match archive contents.")
         manifest = json.loads(members["plugin.json"].decode("utf-8"))
-        if manifest.get("name") != "star-code" or manifest.get("version") != entry["version"]:
+        if manifest.get("name") != "star-code" or parse_version(manifest.get("version", "")) != parse_version(entry["version"]):
             raise ReleaseError(
                 f"Archive plugin.json version ({manifest.get('version')!r}) does not match requested release ({entry['version']!r})."
             )
@@ -594,6 +599,10 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
     compatible.sort(key=lambda e: parse_version(e["version"]), reverse=True)
     latest = compatible[0]
     installed_v = inst["version"]
+    installed_disp = next(
+        (_display_version(e) for e in data["releases"] if installed_v != "unknown" and parse_version(e["version"]) == parse_version(installed_v)),
+        installed_v,
+    )
     up_to_date = installed_v != "unknown" and parse_version(installed_v) >= parse_version(latest["version"])
     return {
         "mode": "read-only",
@@ -601,7 +610,9 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
         "changed": False,
         "adapter": inst["adapter"],
         "installed_version": installed_v,
+        "installed_display": installed_disp,
         "latest_version": latest["version"],
+        "latest_display": _display_version(latest),
         "latest_date": latest.get("date", ""),
         "changelog": latest.get("changelog", []),
         "known_limitations": latest.get("known_limitations", []),
@@ -641,12 +652,18 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
     incompatible = []
     sorted_entries = sorted(data["releases"], key=lambda e: parse_version(e["version"]), reverse=True)
     installed_v = inst["version"]
+    installed_disp = next(
+        (_display_version(e) for e in sorted_entries if installed_v != "unknown" and parse_version(e["version"]) == parse_version(installed_v)),
+        installed_v,
+    )
     latest_v = None
+    latest_disp = None
     for entry in sorted_entries:
         ok, reasons = _check_compatibility(entry, inst["adapter"], data_state)
         if ok:
             if latest_v is None:
                 latest_v = entry["version"]
+                latest_disp = _display_version(entry)
             if installed_v == "unknown":
                 direction = "switch"
             elif parse_version(entry["version"]) > parse_version(installed_v):
@@ -657,6 +674,7 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
                 direction = "current"
             compatible.append({
                 "version": entry["version"],
+                "display_version": _display_version(entry),
                 "date": entry.get("date", ""),
                 "channel": entry.get("channel", "release"),
                 "direction": direction,
@@ -668,6 +686,7 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
         else:
             incompatible.append({
                 "version": entry["version"],
+                "display_version": _display_version(entry),
                 "date": entry.get("date", ""),
                 "reasons": reasons,
             })
@@ -682,7 +701,7 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
         elif item["direction"] == "downgrade":
             tags.append("older")
         suffix = f" ({', '.join(tags)})" if tags else ""
-        options.append(f"{item['version']}{suffix}")
+        options.append(f"{item['display_version']}{suffix}")
     options.append("Cancel / keep current version")
 
     return {
@@ -691,14 +710,16 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
         "changed": False,
         "adapter": inst["adapter"],
         "installed_version": installed_v,
+        "installed_display": installed_disp,
         "latest_version": latest_v,
+        "latest_display": latest_disp,
         "compatible": compatible,
         "incompatible": incompatible,
         "capabilities": inst["capabilities"],
         "questions": [
             {
                 "field": "version",
-                "prompt": f"Which official Star Code version would you like to preview for this project? (Currently {installed_v})",
+                "prompt": f"Which official Star Code version would you like to preview for this project? (Currently {installed_disp})",
                 "options": options,
                 "is_multi_select": False,
             }
@@ -714,9 +735,18 @@ def _find_target_entry(data: dict, target_version: str | None, adapter: str, dat
             if ok:
                 return entry, True, []
         return None, False, ["No compatible official release is available for this environment."]
-    cleaned = target_version.strip().lstrip("v")
+    cleaned = target_version.strip()
+    try:
+        wanted = parse_version(cleaned)
+    except ReleaseError:
+        wanted = None
     for entry in entries:
-        if entry["version"].lstrip("v") == cleaned or entry.get("tag") == target_version.strip():
+        if (
+            entry["version"].lstrip("v") == cleaned.lstrip("v")
+            or entry.get("tag") == cleaned
+            or entry.get("display_version") == cleaned
+            or (wanted is not None and parse_version(entry["version"]) == wanted)
+        ):
             ok, reasons = _check_compatibility(entry, adapter, data_state)
             return entry, ok, reasons
     return None, False, [f"Version {target_version!r} is not listed in the official Star Code release catalog."]
@@ -745,7 +775,7 @@ def _verify_installed_activation(project: Path, adapter: str, target_version: st
     if cmd_json is None or not cmd_json.is_file():
         raise ReleaseError("Installed release is missing shared/commands.json.")
     actual_version = json.loads(cmd_json.read_bytes()).get("version")
-    if actual_version != target_version:
+    if not actual_version or parse_version(actual_version) != parse_version(target_version):
         raise ReleaseError(f"Installed version {actual_version!r} does not match expected {target_version!r}.")
     if cli_path is None or not cli_path.is_file():
         raise ReleaseError("Installed release is missing starcode.py.")

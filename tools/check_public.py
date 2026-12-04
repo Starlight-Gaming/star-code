@@ -18,7 +18,7 @@ import pack
 
 
 BUNDLE = "docs/star-code-beta.zip"
-BUNDLE_SHA256 = "02dff28d2430ebb116ea42ab50322ce66ae78bec15dda6d80c372ce43b945a74"
+BUNDLE_SHA256 = "ac74ff631867cd393138d05ada630dcb299e5888bc2a3151592fd8f4590dfe1f"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
@@ -34,9 +34,9 @@ INSTALL_PROMPT = "docs/install-prompt.txt"
 RELEASES_CATALOG = "docs/releases.json"
 INSTALL_SHA256 = {
     INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
-    INSTALL_HELPER: "02d5b13f435387302dc649eea47ef4fbdfa0e7733d7ad15bdd7faed70da48254",
-    INSTALL_RECIPE: "9d94919864f928e3bba10c44445e63c3c725c3d97ee5db811945b7d828a0d407",
-    RELEASES_CATALOG: "c77f2bde1aa1c483db40dad8e2b0e6b0d80a0ec79f95bc0ee87e7c0e59c22cdb",
+    INSTALL_HELPER: "f69ae711fd59c90d73e89cd8e7fb615dfd5f12c6f8d14048b689b629143528d3",
+    INSTALL_RECIPE: "454ed9158ffd7e74b7a724ec87b6235b23af9c559d8ceb6f85b8ec51e058ae93",
+    RELEASES_CATALOG: "ddc2806ada277771fa608ee8fbf4897411430661d73ab919cbf26fe6fb992145",
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
@@ -44,7 +44,7 @@ PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/
                 "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT, RELEASES_CATALOG}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
-MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.2.0-manual.1"
+MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.2-manual.1"
 SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
@@ -259,7 +259,7 @@ def audit(root, private_terms):
             recipe = json.loads(data)
             helper = {"url": SITE_ROOT + "install-star-code.py", "sha256": INSTALL_SHA256[INSTALL_HELPER]}
             package = {"url": SITE_ROOT + "star-code-beta.zip", "sha256": BUNDLE_SHA256,
-                       "version": "0.2.0", "bytes": len(blob)}
+                       "version": "v0.2", "bytes": len(blob)}
             if recipe.get("helper") != helper or recipe.get("package") != package:
                 raise ValueError("Install recipe must pin the official helper and reviewed release")
             command = recipe.get("command", "")
@@ -268,10 +268,11 @@ def audit(root, private_terms):
                 raise ValueError("Install command must use the reviewed helper URL and digest")
         if name == RELEASES_CATALOG:
             catalog = json.loads(data)
-            if catalog.get("format") != 1 or catalog.get("latest") != "0.2.0" or not catalog.get("releases"):
-                raise ValueError("Release catalog must advertise the reviewed 0.2.0 release")
+            if catalog.get("format") != 1 or catalog.get("latest") != "v0.2" or not catalog.get("releases"):
+                raise ValueError("Release catalog must advertise the reviewed v0.2 release")
             top = catalog["releases"][0]
-            if (top.get("version") != "0.2.0" or top.get("url") != SITE_ROOT + "star-code-beta.zip"
+            if (top.get("display_version") != "v0.2" or top.get("tag") != "v0.2"
+                    or top.get("version") != "0.2.0" or top.get("url") != SITE_ROOT + "star-code-beta.zip"
                     or top.get("sha256") != BUNDLE_SHA256 or top.get("bytes") != len(blob)):
                 raise ValueError("Release catalog top entry must pin the reviewed release archive")
         if name == "docs/style.css":

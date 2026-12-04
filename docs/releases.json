@@ -1,15 +1,16 @@
 {
   "format": 1,
-  "latest": "0.2.0",
+  "latest": "v0.2",
   "releases": [
     {
       "version": "0.2.0",
-      "tag": "v0.2.0",
+      "display_version": "v0.2",
+      "tag": "v0.2",
       "date": "2026-12-04",
       "channel": "release",
       "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
-      "sha256": "02dff28d2430ebb116ea42ab50322ce66ae78bec15dda6d80c372ce43b945a74",
-      "bytes": 190884,
+      "sha256": "ac74ff631867cd393138d05ada630dcb299e5888bc2a3151592fd8f4590dfe1f",
+      "bytes": 191153,
       "min_python": "3.9",
       "schema_version": 1,
       "adapters": [

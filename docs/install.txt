@@ -1,14 +1,14 @@
 {
   "format": 1,
   "package": {
-    "version": "0.2.0",
+    "version": "v0.2",
     "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
-    "sha256": "02dff28d2430ebb116ea42ab50322ce66ae78bec15dda6d80c372ce43b945a74",
-    "bytes": 190884
+    "sha256": "ac74ff631867cd393138d05ada630dcb299e5888bc2a3151592fd8f4590dfe1f",
+    "bytes": 191153
   },
   "helper": {
     "url": "https://starlight-gaming.github.io/star-code/install-star-code.py",
-    "sha256": "02d5b13f435387302dc649eea47ef4fbdfa0e7733d7ad15bdd7faed70da48254"
+    "sha256": "f69ae711fd59c90d73e89cd8e7fb615dfd5f12c6f8d14048b689b629143528d3"
   },
   "adapters": {
     "antigravity": "Google Antigravity",
@@ -30,5 +30,5 @@
     "windows": "py -3",
     "fallback": "python"
   },
-  "command": "PYTHON -I -B -c \"import hashlib\nfrom pathlib import Path\nimport subprocess\nimport sys\nimport tempfile\nfrom urllib.request import HTTPRedirectHandler, build_opener\n\nif sys.version_info < (3, 9):\n    raise SystemExit('Star Code needs Python 3.9 or newer.')\nif sys.argv[1] not in ('antigravity', 'claude', 'chatgpt', 'opencode'):\n    raise SystemExit('Select the adapter for the current coding environment.')\nproject = Path.cwd().resolve()\ntemporary = Path(tempfile.gettempdir()).resolve()\nif project == temporary or project in temporary.parents:\n    raise SystemExit('Choose a private temporary directory outside the current project.')\n\nclass NoRedirects(HTTPRedirectHandler):\n    def redirect_request(self, *args):\n        raise RuntimeError('Redirect refused. Use the exact official setup address.')\n\nurl = 'https://starlight-gaming.github.io/star-code/install-star-code.py'\nwith tempfile.TemporaryDirectory(prefix='star-code-', dir=temporary) as folder:\n    with build_opener(NoRedirects()).open(url, timeout=30) as response:\n        if response.geturl() != url or response.status != 200:\n            raise SystemExit('Could not fetch the helper from its official address.')\n        data = response.read(5867)\n    if len(data) != 5866 or hashlib.sha256(data).hexdigest() != '02d5b13f435387302dc649eea47ef4fbdfa0e7733d7ad15bdd7faed70da48254':\n        raise SystemExit('The helper verification failed. Nothing was installed.')\n    helper = Path(folder) / 'install-star-code.py'\n    helper.write_bytes(data)\n    result = subprocess.run([sys.executable, '-I', '-B', str(helper), *sys.argv[1:]], cwd=project)\n    raise SystemExit(result.returncode)\" ADAPTER"
+  "command": "PYTHON -I -B -c \"import hashlib\nfrom pathlib import Path\nimport subprocess\nimport sys\nimport tempfile\nfrom urllib.request import HTTPRedirectHandler, build_opener\n\nif sys.version_info < (3, 9):\n    raise SystemExit('Star Code needs Python 3.9 or newer.')\nif sys.argv[1] not in ('antigravity', 'claude', 'chatgpt', 'opencode'):\n    raise SystemExit('Select the adapter for the current coding environment.')\nproject = Path.cwd().resolve()\ntemporary = Path(tempfile.gettempdir()).resolve()\nif project == temporary or project in temporary.parents:\n    raise SystemExit('Choose a private temporary directory outside the current project.')\n\nclass NoRedirects(HTTPRedirectHandler):\n    def redirect_request(self, *args):\n        raise RuntimeError('Redirect refused. Use the exact official setup address.')\n\nurl = 'https://starlight-gaming.github.io/star-code/install-star-code.py'\nwith tempfile.TemporaryDirectory(prefix='star-code-', dir=temporary) as folder:\n    with build_opener(NoRedirects()).open(url, timeout=30) as response:\n        if response.geturl() != url or response.status != 200:\n            raise SystemExit('Could not fetch the helper from its official address.')\n        data = response.read(5866)\n    if len(data) != 5865 or hashlib.sha256(data).hexdigest() != 'f69ae711fd59c90d73e89cd8e7fb615dfd5f12c6f8d14048b689b629143528d3':\n        raise SystemExit('The helper verification failed. Nothing was installed.')\n    helper = Path(folder) / 'install-star-code.py'\n    helper.write_bytes(data)\n    result = subprocess.run([sys.executable, '-I', '-B', str(helper), *sys.argv[1:]], cwd=project)\n    raise SystemExit(result.returncode)\" ADAPTER"
 }

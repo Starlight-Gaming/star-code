@@ -1,6 +1,6 @@
 # Change history
 
-## 0.2.0 · 2026-12-04
+## v0.2 · 2026-12-04
 
 - **Systems engineering depth on demand:** Added focused specialist references without increasing default startup size: `skills/clean-code/references/api-and-systems.md` (typed handles, four-question public ownership/thread-safety checklist, stability tiers, 3+ sites zero-overhead typed helpers, hot-path copy/allocation/lock hygiene, strict diagnostics/self-contained headers, invariant provenance in `DEVELOPMENT.md`, dual map sync), `skills/code-tester/references/systems-verification.md` (ASan/UBSan/TSan and host-blocker honesty, handle lifecycle churn, fixed-seed boundary stress, observable mid-batch rollback, hot-path/determinism/roundtrip gates), `skills/code-tester/references/invariants-and-maps.md` (symmetry/conservation/equilibrium/FTZ checks, standalone strict header/ABI layout checks, dual `API_MAP.md`/`CODE_MAP.md` contract and mechanical bidirectional drift audit), and an expanded before/after contract matrix in `skills/code-tester/references/recheck.md`.
 - **Optional read-only learning game:** Added an opt-in, ungraded code-reading challenge in Plain English, Cross-Code, and `starcode.py --project . learn [--form]` using safe real snippets from the user's own project, with selectable answers, easy skip/stop, secret refusal, empty-project handling, and zero impact on direct read-only `/explain`.
