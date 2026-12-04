@@ -2,7 +2,7 @@
 name: code-tester
 description: Verify ordinary software behavior against its requirements, reproduce correctness defects, check for regressions and report exactly which paths were tested. Use for a baseline, a focused check, a bounded bug hunt or a recheck after cleanup.
 metadata:
-  version: "0.1.0-beta.3"
+  version: "0.2.0"
   maturity: "beta"
 ---
 
@@ -17,4 +17,4 @@ Produce evidence strong enough for someone else to judge whether the software wo
 
 **Anti-rationalization traps:** “It's a tiny edit, tests aren't needed” → run the focused check anyway. “Tests passed before my last tweak” → stale evidence, re-run fresh. “One unrelated test failed, probably flaky” → report it visibly as failed. “Fix #3 didn't work, let me try tweak #4” → stop and escalate assumptions/architecture. “A mock confirms the call happened” → verify real behavior. “Let me clean up nearby files while I'm here” → out of scope, stop at pass.
 
-Use shared `API_MAP.md` and `CODE_MAP.md` where applicable, redact private logs, and label self-checks when no independent reviewer is available. See [skill changelog](CHANGELOG.md).
+Use shared `API_MAP.md` and `CODE_MAP.md` where applicable, redact private logs, and label self-checks when no independent reviewer is available. For native sanitizers, resource churn, seeded stress, rollback or determinism gates, load [systems verification](references/systems-verification.md); for domain invariants, strict standalone header/ABI checks and mechanical map drift audits, load [invariants and maps](references/invariants-and-maps.md). See [skill changelog](CHANGELOG.md).
