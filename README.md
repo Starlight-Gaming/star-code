@@ -40,6 +40,9 @@ Select some code and ask **“Explain this code in my project.”** You’ll see
 | `compression` | Comparable footprint measurements and checks on quality and speed |
 | `quality` | One coordinated pass with an owner and evidence for each stage |
 | `status` | Recorded progress, open findings and the revision checked |
+| `update` | Read-only check showing installed and latest compatible official versions and changelog |
+| `upgrade` | Preview and, with explicit approval, install the latest compatible official release |
+| `versions` | Pick a compatible official release (including older versions) to preview or install safely |
 
 Code Bounds and Plain English apply throughout. A review is read-only by default. A bounded grant can carry routine work across skills and workers. A held action keeps its reason while independent authorized work continues. A plan or a passing check grants no release authority.
 
@@ -54,6 +57,10 @@ python3 -B starcode.py --project "PROJECT" status
 python3 -B starcode.py --project "PROJECT" workflow morning
 python3 -B starcode.py --project "PROJECT" audit instructions
 python3 -B starcode.py --project "PROJECT" audit shortcuts
+python3 -B starcode.py --project "PROJECT" learn --form
+python3 -B starcode.py --project "PROJECT" update
+python3 -B starcode.py --project "PROJECT" upgrade
+python3 -B starcode.py --project "PROJECT" versions --form
 ```
 
 Try the read-only source selection on the bundled synthetic example. The terminal prints the exact lines and gives the receiving host instructions for the explanation. A host can also supply its already-grounded text with `--explanation`.

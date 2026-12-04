@@ -33,7 +33,7 @@ class DistributionTests(unittest.TestCase):
         members = pack.source(ROOT)
         routes = json.loads(members["shared/commands.json"])
         self.assertEqual(set(routes["commands"]), set(
-            "start design structure clean test review bounds explain hygiene compression quality status".split()
+            "start design structure clean test review bounds explain hygiene compression quality status update upgrade versions".split()
         ))
         manifest = json.loads(members["plugin.json"])
         self.assertEqual(manifest["version"], routes["version"])

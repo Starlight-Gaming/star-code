@@ -1,0 +1,411 @@
+"""Tests for v0.2: systems depth references, optional learning game, and version management."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+import urllib.error
+
+import install
+import pack
+import starcode
+from shared import releases
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _cli(project: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-B", str(ROOT / "starcode.py"), "--project", str(project), *args],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def _build_synthetic_release_zip(version: str, *, extra_file: tuple[str, bytes] | None = None) -> bytes:
+    """Build a valid, verifiable Star Code archive with a chosen version for disposable fixture tests."""
+    members = pack.source(ROOT)
+    cmds = json.loads(members["shared/commands.json"].decode("utf-8"))
+    cmds["version"] = version
+    members["shared/commands.json"] = (json.dumps(cmds, indent=2) + "\n").encode("utf-8")
+    manifest = json.loads(members["plugin.json"].decode("utf-8"))
+    manifest["version"] = version
+    members["plugin.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    for name in list(members):
+        if name.startswith("skills/") and name.endswith("/SKILL.md"):
+            text = members[name].decode("utf-8")
+            members[name] = text.replace('version: "0.2.0"', f'version: "{version}"', 1).encode("utf-8")
+    if extra_file is not None:
+        rel, data = extra_file
+        members[rel] = data
+        listed = json.loads(members["package-files.json"].decode("utf-8"))
+        if rel not in listed:
+            listed = sorted([*listed, rel])
+            members["package-files.json"] = (json.dumps(listed, indent=2) + "\n").encode("utf-8")
+    members.pop(pack.CHECKSUMS, None)
+    listed = json.loads(members["package-files.json"].decode("utf-8"))
+    members[pack.CHECKSUMS] = "".join(f"{pack.digest(members[n])}  {n}\n" for n in listed).encode("utf-8")
+    return pack.archive_bytes(members)
+
+
+class SystemsDepthReferenceTests(unittest.TestCase):
+    def test_clean_code_and_code_tester_restore_focused_on_demand_references(self):
+        expected_refs = {
+            "skills/clean-code/references/api-and-systems.md": [
+                "Typed handles",
+                "Ownership and lifetime",
+                "Stable Core",
+                "3 or more sites",
+                "Hot-path copy, allocation and lock hygiene",
+                "Self-contained public declarations",
+                "DEVELOPMENT.md",
+                "API_MAP.md",
+                "CODE_MAP.md",
+            ],
+            "skills/code-tester/references/systems-verification.md": [
+                "AddressSanitizer",
+                "blocked",
+                "Handle and resource lifecycle churn",
+                "Deterministic seeded stress",
+                "Observable rollback under failure injection",
+                "Determinism and state roundtrip",
+            ],
+            "skills/code-tester/references/invariants-and-maps.md": [
+                "Symmetry and sign invariance",
+                "Conservation and bounded drift",
+                "Resting equilibrium",
+                "Standalone strict compilation",
+                "offsetof",
+                "Mechanical bidirectional map drift audit",
+            ],
+            "skills/code-tester/references/recheck.md": [
+                "Public API & headers",
+                "Hot-path helpers / builders",
+                "Never invoke Clean Code again automatically",
+            ],
+        }
+        for rel, phrases in expected_refs.items():
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            for phrase in phrases:
+                self.assertIn(phrase, text, f"Missing {phrase!r} in {rel}")
+
+        registry = json.loads((ROOT / "adapters/registry.json").read_bytes())["adapters"]
+        for adapter in registry:
+            files = importlib.import_module("adapters." + adapter).render(ROOT)
+            for rel in expected_refs:
+                self.assertTrue(
+                    any(path.endswith(rel) for path in files),
+                    f"Adapter {adapter} did not ship {rel}",
+                )
+
+
+class LearningGameTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(dir=ROOT / "tests")
+        self.addCleanup(self._tmp.cleanup)
+        self.project = Path(self._tmp.name)
+
+    def test_auto_pick_right_wrong_and_skip_stay_read_only_and_ungraded(self):
+        sample = self.project / "hello.py"
+        original = 'def greet(name):\n    print(f"Hello, {name}!")\n'
+        sample.write_text(original, encoding="utf-8")
+
+        ready = _cli(self.project, "learn", "--form")
+        self.assertEqual(ready.returncode, 0, ready.stderr)
+        data = json.loads(ready.stdout)
+        self.assertEqual(data["mode"], "read-only")
+        self.assertTrue(data["optional"])
+        self.assertFalse(data["graded"])
+        self.assertTrue(data["available"])
+        self.assertFalse(data["observed_execution"])
+        self.assertEqual(data["file"], "hello.py")
+        self.assertEqual(data["options"][-1], "Skip for now")
+        self.assertEqual(len(data["options"]), 4)
+
+        # Right guess
+        right_choice = next(opt for opt in data["options"] if "Shows or prints" in opt)
+        right = json.loads(_cli(self.project, "learn", "hello.py", "--form", "--guess", right_choice).stdout)
+        self.assertEqual(right["status"], "answered")
+        self.assertTrue(right["matched_expected"])
+        self.assertFalse(right["graded"])
+        self.assertIn("without running", right["explanation"])
+
+        # Wrong guess gets warm, non-judgmental explanation
+        wrong_choice = next(opt for opt in data["options"] if opt != right_choice and opt != "Skip for now")
+        wrong = json.loads(_cli(self.project, "learn", "hello.py", "--form", "--guess", wrong_choice).stdout)
+        self.assertEqual(wrong["status"], "answered")
+        self.assertFalse(wrong["matched_expected"])
+        self.assertIn("Good guess", wrong["feedback"])
+        self.assertFalse(wrong["graded"])
+
+        # Skip cleanly
+        skipped = json.loads(_cli(self.project, "learn", "hello.py", "--form", "--skip").stdout)
+        self.assertEqual(skipped["status"], "skipped")
+        self.assertIn("/explain", skipped["feedback"])
+
+        # Direct /explain remains immediate and read-only
+        explained = _cli(self.project, "explain", "hello.py", "1", "2")
+        self.assertEqual(explained.returncode, 0, explained.stderr)
+        self.assertTrue(explained.stdout.startswith(original))
+
+        # Project remains completely untouched
+        self.assertEqual(sample.read_text(encoding="utf-8"), original)
+        self.assertEqual(list(self.project.iterdir()), [sample])
+
+    def test_empty_project_and_secret_files_handled_safely(self):
+        empty = json.loads(_cli(self.project, "learn", "--form").stdout)
+        self.assertFalse(empty["available"])
+        self.assertEqual(empty["status"], "no-source")
+
+        env_file = self.project / ".env"
+        env_file.write_text("SECRET_KEY=topsecret\n", encoding="utf-8")
+        refused = _cli(self.project, "learn", ".env", "--form")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertNotIn("topsecret", refused.stdout + refused.stderr)
+
+        token_file = self.project / "leak.py"
+        token_file.write_text('TOKEN = "ghp_' + 'A' * 30 + '"\n', encoding="utf-8")
+        auto_after_secret = json.loads(_cli(self.project, "learn", "--form").stdout)
+        self.assertFalse(auto_after_secret["available"])
+        self.assertNotIn("ghp_", json.dumps(auto_after_secret))
+
+
+class VersionManagementTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._catalog_tmp = tempfile.TemporaryDirectory(dir=ROOT / "tests")
+        cls.cat_dir = Path(cls._catalog_tmp.name)
+        cls.zip_old = _build_synthetic_release_zip("0.1.0-beta.3")
+        cls.zip_new = _build_synthetic_release_zip("0.2.0")
+        (cls.cat_dir / "star-code-0.1.0-beta.3.zip").write_bytes(cls.zip_old)
+        (cls.cat_dir / "star-code-0.2.0.zip").write_bytes(cls.zip_new)
+        (cls.cat_dir / "tampered.zip").write_bytes(cls.zip_new + b"extra")
+        cls.catalog_data = {
+            "format": 1,
+            "latest": "0.2.0",
+            "releases": [
+                {
+                    "version": "0.2.0",
+                    "tag": "v0.2.0",
+                    "date": "2026-12-04",
+                    "channel": "release",
+                    "url": "star-code-0.2.0.zip",
+                    "sha256": releases._digest(cls.zip_new),
+                    "bytes": len(cls.zip_new),
+                    "min_python": "3.9",
+                    "schema_version": 1,
+                    "adapters": ["antigravity", "chatgpt", "claude", "manual", "opencode"],
+                    "changelog": ["Added /update, /upgrade, /versions, learning game, and deeper references."],
+                    "known_limitations": [],
+                },
+                {
+                    "version": "0.1.0-beta.3",
+                    "tag": "v0.1.0-beta.3",
+                    "date": "2026-12-04",
+                    "channel": "prerelease",
+                    "url": "star-code-0.1.0-beta.3.zip",
+                    "sha256": releases._digest(cls.zip_old),
+                    "bytes": len(cls.zip_old),
+                    "min_python": "3.9",
+                    "schema_version": 1,
+                    "adapters": ["antigravity", "chatgpt", "claude", "manual", "opencode"],
+                    "changelog": ["Earlier beta.3 release."],
+                    "known_limitations": ["Predates v0.2 version commands and learning game."],
+                },
+                {
+                    "version": "0.1.0-beta.1",
+                    "tag": "v0.1.0-beta.1",
+                    "date": "2026-12-03",
+                    "channel": "prerelease",
+                    "url": "star-code-0.1.0-beta.3.zip",
+                    "sha256": releases._digest(cls.zip_old),
+                    "bytes": len(cls.zip_old),
+                    "min_python": "3.9",
+                    "schema_version": 0,
+                    "workflow_schema_compatible": False,
+                    "adapters": ["antigravity", "chatgpt", "claude", "manual", "opencode"],
+                    "changelog": ["Legacy incompatible schema release."],
+                    "known_limitations": ["Incompatible with current workflow database schema."],
+                },
+                {
+                    "version": "9.9.9",
+                    "tag": "v9.9.9",
+                    "date": "2099-01-01",
+                    "channel": "release",
+                    "url": "star-code-0.2.0.zip",
+                    "sha256": releases._digest(cls.zip_new),
+                    "bytes": len(cls.zip_new),
+                    "min_python": "99.0",
+                    "schema_version": 1,
+                    "adapters": ["antigravity", "chatgpt", "claude", "manual", "opencode"],
+                    "changelog": ["Future incompatible Python requirement."],
+                    "known_limitations": [],
+                },
+            ],
+        }
+        cls.catalog_path = cls.cat_dir / "releases.json"
+        cls.catalog_path.write_text(json.dumps(cls.catalog_data, indent=2), encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._catalog_tmp.cleanup()
+
+    def _install_old_adapter(self, project: Path, adapter: str, *, merge: bool = False):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            bundle = Path(tmp)
+            releases._verify_and_extract_archive(self.zip_old, self.catalog_data["releases"][1], bundle)
+            files = releases._render_target_files(bundle, adapter)
+            install.apply(project, adapter, files, "install", merge_instructions=merge)
+
+    def test_full_lifecycle_upgrade_downgrade_and_preservation_across_all_adapters(self):
+        for adapter in ("antigravity", "claude", "chatgpt", "opencode", "manual"):
+            with self.subTest(adapter=adapter), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+                project = Path(tmp)
+                user_code = project / "app.py"
+                user_code.write_text("print('keep me')\n", encoding="utf-8")
+                foreign = project / "other-plugin.txt"
+                foreign.write_text("unrelated plugin state\n", encoding="utf-8")
+                merge = adapter in {"chatgpt", "opencode"}
+                if merge:
+                    (project / "AGENTS.md").write_text("# My own rules\nKeep this untouched.\n", encoding="utf-8")
+
+                # Install older 0.1.0-beta.3 + save profile & workflow records
+                self._install_old_adapter(project, adapter, merge=merge)
+                # Patch receipt version back to 0.1.0-beta.3 (simulate real beta.3 install)
+                receipt_path = project / f".star-code-install-{adapter}.json"
+                rec = json.loads(receipt_path.read_bytes())
+                rec.pop("integrity")
+                rec.pop("version", None)
+                signed = dict(rec, integrity=install.digest(install.encode_record(rec)))
+                receipt_path.write_bytes(install.encode_record(signed))
+
+                _cli(project, "start", "A small web tool", "--platform", "web", "--experience", "never", "--language", "Python", "--save")
+                _cli(project, "workflow", "init", "--run-id", "r1", "--target", "app", "--revision", "rev1", "--source-owner", "lead")
+                profile_before = (project / ".star-code/profile.sqlite3").read_bytes()
+                workflow_before = (project / ".star-code/workflow.sqlite3").read_bytes()
+
+                # 1. Read-only /update detects 0.1.0-beta.3 -> 0.2.0 without modifying files
+                upd = releases.check_update(project, catalog=self.catalog_path)
+                self.assertEqual(upd["status"], "update-available")
+                self.assertEqual(upd["installed_version"], "0.1.0-beta.3")
+                self.assertEqual(upd["latest_version"], "0.2.0")
+                self.assertFalse(upd["changed"])
+
+                # 2. /versions lists compatible versions and accurate adapter capabilities
+                vers = releases.list_versions(project, catalog=self.catalog_path)
+                self.assertEqual(vers["status"], "ok")
+                self.assertEqual([v["version"] for v in vers["compatible"]], ["0.2.0", "0.1.0-beta.3"])
+                self.assertEqual({v["version"] for v in vers["incompatible"]}, {"0.1.0-beta.1", "9.9.9"})
+                self.assertEqual(vers["capabilities"], releases.ADAPTER_CAPABILITIES[adapter])
+
+                # 3. Preview and cancel touch zero bytes
+                prev = releases.change_version(project, None, catalog=self.catalog_path, approve=False)
+                self.assertEqual(prev["status"], "approval-required")
+                self.assertFalse(prev["changed"])
+                canc = releases.change_version(project, None, catalog=self.catalog_path, cancel=True)
+                self.assertEqual(canc["status"], "canceled")
+                self.assertFalse(canc["changed"])
+
+                # 4. Approved upgrade 0.1.0-beta.3 -> 0.2.0
+                up = releases.change_version(project, None, catalog=self.catalog_path, approve=True)
+                self.assertEqual(up["status"], "upgraded", up)
+                self.assertTrue(up["changed"])
+                self.assertTrue(up["verified_activation_cli"])
+                self.assertEqual(releases.detect_installations(project)[0]["version"], "0.2.0")
+                self.assertEqual(user_code.read_text(encoding="utf-8"), "print('keep me')\n")
+                self.assertEqual(foreign.read_text(encoding="utf-8"), "unrelated plugin state\n")
+                self.assertEqual((project / ".star-code/profile.sqlite3").read_bytes(), profile_before)
+                self.assertEqual((project / ".star-code/workflow.sqlite3").read_bytes(), workflow_before)
+                if merge:
+                    agents_text = (project / "AGENTS.md").read_text(encoding="utf-8")
+                    self.assertTrue(agents_text.startswith("# My own rules\nKeep this untouched.\n"))
+
+                # 5. Already-current check
+                same = releases.change_version(project, "0.2.0", catalog=self.catalog_path, approve=True)
+                self.assertEqual(same["status"], "already-current")
+                self.assertFalse(same["changed"])
+
+                # 6. Incompatible downgrade held cleanly
+                incompat = releases.change_version(project, "0.1.0-beta.1", catalog=self.catalog_path, approve=True)
+                self.assertEqual(incompat["status"], "incompatible")
+                self.assertFalse(incompat["changed"])
+                self.assertEqual(releases.detect_installations(project)[0]["version"], "0.2.0")
+
+                # 7. Compatible downgrade 0.2.0 -> 0.1.0-beta.3
+                down_prev = releases.change_version(project, "0.1.0-beta.3", catalog=self.catalog_path, approve=False)
+                self.assertEqual(down_prev["status"], "approval-required")
+                self.assertEqual(down_prev["direction"], "downgrade")
+                self.assertTrue(down_prev["known_limitations"])
+                down = releases.change_version(project, "0.1.0-beta.3", catalog=self.catalog_path, approve=True)
+                self.assertEqual(down["status"], "downgraded", down)
+                self.assertEqual(releases.detect_installations(project)[0]["version"], "0.1.0-beta.3")
+                self.assertEqual((project / ".star-code/profile.sqlite3").read_bytes(), profile_before)
+                self.assertEqual((project / ".star-code/workflow.sqlite3").read_bytes(), workflow_before)
+
+    def test_rollback_restores_exact_prior_version_on_mid_write_and_post_verify_failure(self):
+        for fail_mode in ("mid-write", "post-verify"):
+            with self.subTest(fail_mode=fail_mode), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+                project = Path(tmp)
+                (project / "AGENTS.md").write_text("# User header\n", encoding="utf-8")
+                self._install_old_adapter(project, "opencode", merge=True)
+                before_receipt = (project / ".star-code-install-opencode.json").read_bytes()
+                before_agents = (project / "AGENTS.md").read_bytes()
+                before_cmds = (project / ".opencode/shared/commands.json").read_bytes()
+
+                res = releases.change_version(
+                    project, "0.2.0", catalog=self.catalog_path, approve=True, _inject_failure=fail_mode
+                )
+                self.assertEqual(res["status"], "rolled-back")
+                self.assertTrue(res["rollback_verified"])
+                self.assertFalse(res["changed"])
+                self.assertEqual((project / ".star-code-install-opencode.json").read_bytes(), before_receipt)
+                self.assertEqual((project / "AGENTS.md").read_bytes(), before_agents)
+                self.assertEqual((project / ".opencode/shared/commands.json").read_bytes(), before_cmds)
+
+    def test_edge_cases_offline_tampered_nonofficial_and_modified_managed_file(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            # Not installed
+            self.assertEqual(releases.check_update(project, catalog=self.catalog_path)["status"], "not-installed")
+
+            self._install_old_adapter(project, "claude")
+
+            # Offline handling
+            with mock.patch.object(releases, "_fetch_official_bytes", side_effect=urllib.error.URLError("offline")):
+                off = releases.check_update(project)
+                self.assertEqual(off["status"], "offline")
+                self.assertFalse(off["changed"])
+
+            # Non-official remote URL refused before network
+            with self.assertRaises(releases.ReleaseError):
+                releases._fetch_official_bytes("https://evil.example/star-code.zip", 1024)
+
+            # Tampered archive refused without changing files
+            bad_cat = dict(self.catalog_data)
+            bad_entry = dict(self.catalog_data["releases"][0], url="tampered.zip")
+            bad_cat["releases"] = [bad_entry, self.catalog_data["releases"][1]]
+            bad_cat_path = self.cat_dir / "bad-releases.json"
+            bad_cat_path.write_text(json.dumps(bad_cat), encoding="utf-8")
+            tampered = releases.change_version(project, "0.2.0", catalog=bad_cat_path, approve=True)
+            self.assertEqual(tampered["status"], "invalid-archive")
+            self.assertEqual(releases.detect_installations(project)[0]["version"], "0.1.0-beta.3")
+
+            # User-modified managed file is preserved (conflict)
+            managed = project / ".claude/skills/plain-english/SKILL.md"
+            managed.write_text("# User local tweak\n", encoding="utf-8")
+            conflict = releases.change_version(project, "0.2.0", catalog=self.catalog_path, approve=True)
+            self.assertEqual(conflict["status"], "conflict")
+            self.assertEqual(managed.read_text(encoding="utf-8"), "# User local tweak\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
