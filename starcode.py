@@ -658,7 +658,10 @@ def _print_release_result(command, result, as_json=False):
                 print("  - " + line)
         print("Preserved:", ", ".join(result.get("preserves", [])))
         if status == "approval-required":
-            print("Next step: Re-run with --apply after explicit approval, or --cancel to abort.")
+            print(f"Preview token: {result['preview_token']}")
+            print(f"Next step: Re-run with --apply --preview-token {result['preview_token']} after explicit approval, or --cancel to abort.")
+    elif status == "preview-stale":
+        print(f"Current preview token: {result.get('preview_token')}")
     elif result.get("reasons"):
         for reason in result["reasons"]:
             print("  - " + reason)
@@ -680,6 +683,7 @@ def run_release_cli(project, command, args):
             adapter=adapter,
             catalog=catalog,
             approve=bool(args.apply),
+            preview_token=getattr(args, "preview_token", None),
             cancel=bool(args.cancel),
             merge_instructions=bool(args.merge_instructions),
         )
@@ -694,6 +698,7 @@ def run_release_cli(project, command, args):
             adapter=adapter,
             catalog=catalog,
             approve=bool(args.apply),
+            preview_token=getattr(args, "preview_token", None),
             cancel=bool(args.cancel),
             merge_instructions=bool(args.merge_instructions),
         )
@@ -1150,6 +1155,7 @@ def parser_for(registry):
             child.add_argument("--adapter", help="select a specific installed adapter when more than one is present")
             child.add_argument("--catalog", help="optional local verified release catalog file for offline or fixture checks")
             child.add_argument("--apply", action="store_true", help="apply the previewed official upgrade after explicit approval")
+            child.add_argument("--preview-token", help="exact preview_token returned by the approved preview")
             child.add_argument("--cancel", action="store_true", help="cancel without changing any files")
             child.add_argument("--merge-instructions", action="store_true", help="merge into an existing AGENTS.md using Star Code delimiters")
             child.add_argument("--json", action="store_true", help="output machine-readable JSON")
@@ -1159,6 +1165,7 @@ def parser_for(registry):
             child.add_argument("--form", action="store_true", help="return structured JSON with selectable version picker options")
             child.add_argument("--select", help="choose a specific official version to preview or install")
             child.add_argument("--apply", action="store_true", help="apply the selected version after explicit approval")
+            child.add_argument("--preview-token", help="exact preview_token returned by the approved preview")
             child.add_argument("--cancel", action="store_true", help="cancel without changing any files")
             child.add_argument("--merge-instructions", action="store_true", help="merge into an existing AGENTS.md using Star Code delimiters")
             child.add_argument("--json", action="store_true", help="output machine-readable JSON")

@@ -459,65 +459,95 @@ def upgrade_files(project, adapter, receipt, old_record, files, hashes, director
     if new_owned == old_owned and new_merged == old_merged:
         return {"summary": "already up to date", "files": sorted(hashes)}
 
+    backup_receipt = receipt.read_bytes()
+    backup_owned = {name: (project / name).read_bytes() for name in old_owned}
+    backup_merged = {name: (project / name).read_bytes() for name in set(old_merged) | set(new_merged)}
     created_dirs = set(old_record["directories"])
-    for name in sorted(directories, key=lambda item: len(PurePosixPath(item).parts)):
-        target = project / name
-        guard(target)
-        if not target.exists():
-            target.mkdir()
-            created_dirs.add(name)
+    created_dirs_now = []
+    written_new_files = []
 
-    updated = []
-    added = []
-    for name, expected in sorted(new_owned.items()):
-        target = project / name
-        guard(target)
-        if name in old_owned:
-            if old_owned[name] != expected:
+    try:
+        for name in sorted(directories, key=lambda item: len(PurePosixPath(item).parts)):
+            target = project / name
+            guard(target)
+            if not target.exists():
+                target.mkdir()
+                created_dirs.add(name)
+                created_dirs_now.append(name)
+
+        updated = []
+        added = []
+        for name, expected in sorted(new_owned.items()):
+            target = project / name
+            guard(target)
+            if name in old_owned:
+                if old_owned[name] != expected:
+                    _atomic_write(target, files[name])
+                    updated.append(name)
+            else:
                 _atomic_write(target, files[name])
-                updated.append(name)
-        else:
-            _atomic_write(target, files[name])
-            added.append(name)
+                added.append(name)
+                written_new_files.append(name)
 
-    _apply_merges(project, files, new_merged)
+        _apply_merges(project, files, new_merged)
 
-    obsolete_merges = {k: v for k, v in old_merged.items() if k not in new_merged}
-    if obsolete_merges:
-        _remove_merges(project, obsolete_merges)
+        obsolete_merges = {k: v for k, v in old_merged.items() if k not in new_merged}
+        if obsolete_merges:
+            _remove_merges(project, obsolete_merges)
 
-    removed = []
-    for name in sorted(set(old_owned) - set(new_owned)):
-        target = project / name
-        guard(target)
-        if target.exists():
-            target.unlink()
-            removed.append(name)
+        removed = []
+        for name in sorted(set(old_owned) - set(new_owned)):
+            target = project / name
+            guard(target)
+            if target.exists():
+                target.unlink()
+                removed.append(name)
 
-    for name in sorted(created_dirs - directories, key=lambda item: -len(PurePosixPath(item).parts)):
-        target = project / name
-        guard(target)
-        try:
-            target.rmdir()
-            created_dirs.discard(name)
-        except OSError:
-            pass
+        for name in sorted(created_dirs - directories, key=lambda item: -len(PurePosixPath(item).parts)):
+            target = project / name
+            guard(target)
+            try:
+                target.rmdir()
+                created_dirs.discard(name)
+            except OSError:
+                pass
 
-    new_record = {
-        "format": 1,
-        "adapter": adapter,
-        "files": new_owned,
-        "directories": sorted(created_dirs),
-    }
-    version = _files_version(files)
-    if version:
-        new_record["version"] = version
-    if new_merged:
-        new_record["merged_files"] = new_merged
-    signed = dict(new_record, integrity=digest(encode_record(new_record)))
-    _atomic_write(receipt, encode_record(signed))
-    check_files(project, new_owned, allow_missing=False)
-    check_merged_files(project, new_merged)
+        new_record = {
+            "format": 1,
+            "adapter": adapter,
+            "files": new_owned,
+            "directories": sorted(created_dirs),
+        }
+        version = _files_version(files)
+        if version:
+            new_record["version"] = version
+        if new_merged:
+            new_record["merged_files"] = new_merged
+        signed = dict(new_record, integrity=digest(encode_record(new_record)))
+        _atomic_write(receipt, encode_record(signed))
+        check_files(project, new_owned, allow_missing=False)
+        check_merged_files(project, new_merged)
+    except BaseException:
+        for name in written_new_files:
+            if name not in backup_owned:
+                (project / name).unlink(missing_ok=True)
+        for name in sorted(old_record["directories"], key=lambda item: len(PurePosixPath(item).parts)):
+            (project / name).mkdir(exist_ok=True)
+        for name, raw_bytes in sorted(backup_owned.items()):
+            target = project / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(target, raw_bytes)
+        for name, raw_bytes in sorted(backup_merged.items()):
+            _atomic_write(project / name, raw_bytes)
+        for name in sorted(created_dirs_now, key=lambda item: -len(PurePosixPath(item).parts)):
+            try:
+                (project / name).rmdir()
+            except OSError as rm_err:
+                if rm_err.errno not in (errno.ENOTEMPTY, errno.ENOENT):
+                    raise
+        _atomic_write(receipt, backup_receipt)
+        raise
+
     return {
         "summary": "upgraded",
         "files": sorted(hashes),

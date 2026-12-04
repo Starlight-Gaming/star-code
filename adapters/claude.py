@@ -67,7 +67,7 @@ def _command(name, skill, foundations, protocol, local, onboarding):
     elif name == "upgrade":
         action += (
             "\nPreview first with `python3 -B .claude/starcode.py --project . upgrade`. "
-            "Explain changed files, preserved user data and restart needs, then run with `--apply` only after explicit approval."
+            "Explain changed files, preserved user data and restart needs, then run with `--apply --preview-token TOKEN` only after explicit approval."
             if local else
             "\nPreview the latest compatible official Star Code upgrade and wait for explicit approval before applying."
         )
@@ -75,7 +75,7 @@ def _command(name, skill, foundations, protocol, local, onboarding):
         action += (
             "\nList compatible official versions with `python3 -B .claude/starcode.py --project . versions --form`. "
             "Present options via `AskUserQuestion` when available (or plain-text choices otherwise), preview `--select VERSION` "
-            "(disclosing older-version limitations), and add `--apply` only after explicit approval."
+            "(disclosing older-version limitations), and add `--apply --preview-token TOKEN` only after explicit approval."
             if local else
             "\nList compatible official Star Code versions using `AskUserQuestion` (or plain-text choices), preview the chosen version, and apply only after approval."
         )

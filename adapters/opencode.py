@@ -54,13 +54,13 @@ def render(bundle: Path) -> dict[str, bytes]:
         elif command == "upgrade":
             instruction += (
                 " Preview with python3 -B .opencode/starcode.py --project . upgrade first; "
-                "add --apply only after explicit owner approval."
+                "add --apply --preview-token TOKEN only after explicit owner approval."
             )
         elif command == "versions":
             instruction += (
                 " Run python3 -B .opencode/starcode.py --project . versions --form, present the "
                 "compatible versions with the question tool when available (or plain-text choices), "
-                "preview --select VERSION, and add --apply only after explicit approval."
+                "preview --select VERSION, and add --apply --preview-token TOKEN only after explicit approval."
             )
         descriptions = {
             "start": "Start a project with Star Code",

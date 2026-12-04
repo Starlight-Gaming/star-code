@@ -375,8 +375,10 @@ class VersionManagementTests(unittest.TestCase):
                 self.assertEqual(canc["status"], "canceled")
                 self.assertFalse(canc["changed"])
 
-                # 4. Approved upgrade 0.1.0-beta.3 -> 0.2.0
-                up = releases.change_version(project, None, catalog=self.catalog_path, approve=True)
+                # 4. Approved upgrade 0.1.0-beta.3 -> 0.2.0 (bound to preview_token)
+                up = releases.change_version(
+                    project, None, catalog=self.catalog_path, approve=True, preview_token=prev["preview_token"]
+                )
                 self.assertEqual(up["status"], "upgraded", up)
                 self.assertTrue(up["changed"])
                 self.assertTrue(up["verified_activation_cli"])
@@ -400,12 +402,14 @@ class VersionManagementTests(unittest.TestCase):
                 self.assertFalse(incompat["changed"])
                 self.assertEqual(releases.detect_installations(project)[0]["version"], "0.2.0")
 
-                # 7. Compatible downgrade 0.2.0 -> 0.1.0-beta.3
+                # 7. Compatible downgrade 0.2.0 -> 0.1.0-beta.3 (bound to preview_token)
                 down_prev = releases.change_version(project, "0.1.0-beta.3", catalog=self.catalog_path, approve=False)
                 self.assertEqual(down_prev["status"], "approval-required")
                 self.assertEqual(down_prev["direction"], "downgrade")
                 self.assertTrue(down_prev["known_limitations"])
-                down = releases.change_version(project, "0.1.0-beta.3", catalog=self.catalog_path, approve=True)
+                down = releases.change_version(
+                    project, "0.1.0-beta.3", catalog=self.catalog_path, approve=True, preview_token=down_prev["preview_token"]
+                )
                 self.assertEqual(down["status"], "downgraded", down)
                 self.assertEqual(releases.detect_installations(project)[0]["version"], "0.1.0-beta.3")
                 self.assertEqual((project / ".star-code/profile.sqlite3").read_bytes(), profile_before)
@@ -420,9 +424,16 @@ class VersionManagementTests(unittest.TestCase):
                 before_receipt = (project / ".star-code-install-opencode.json").read_bytes()
                 before_agents = (project / "AGENTS.md").read_bytes()
                 before_cmds = (project / ".opencode/shared/commands.json").read_bytes()
+                prev = releases.change_version(project, "0.2.0", catalog=self.catalog_path, approve=False)
+                self.assertEqual(prev["status"], "approval-required")
 
                 res = releases.change_version(
-                    project, "0.2.0", catalog=self.catalog_path, approve=True, _inject_failure=fail_mode
+                    project,
+                    "0.2.0",
+                    catalog=self.catalog_path,
+                    approve=True,
+                    preview_token=prev["preview_token"],
+                    _inject_failure=fail_mode,
                 )
                 self.assertEqual(res["status"], "rolled-back")
                 self.assertTrue(res["rollback_verified"])
@@ -430,6 +441,119 @@ class VersionManagementTests(unittest.TestCase):
                 self.assertEqual((project / ".star-code-install-opencode.json").read_bytes(), before_receipt)
                 self.assertEqual((project / "AGENTS.md").read_bytes(), before_agents)
                 self.assertEqual((project / ".opencode/shared/commands.json").read_bytes(), before_cmds)
+
+    def test_apply_requires_matching_preview_token_and_blocks_catalog_advance(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            self._install_old_adapter(project, "manual")
+            receipt = project / ".star-code-install-manual.json"
+            before_receipt = receipt.read_bytes()
+
+            zip_03 = _build_synthetic_release_zip("0.3.0")
+            (self.cat_dir / "star-code-0.3.0.zip").write_bytes(zip_03)
+            cat_dynamic = self.cat_dir / "dynamic-catalog.json"
+            cat_v1 = {"format": 1, "latest": "0.2.0", "releases": [self.catalog_data["releases"][0], self.catalog_data["releases"][1]]}
+            cat_dynamic.write_text(json.dumps(cat_v1), encoding="utf-8")
+
+            # 1. Read-only preview returns preview_token
+            p1 = _cli(project, "upgrade", "--catalog", str(cat_dynamic), "--json")
+            self.assertEqual(p1.returncode, 0, p1.stderr)
+            d1 = json.loads(p1.stdout)
+            self.assertEqual(d1["status"], "approval-required")
+            self.assertEqual(d1["target_version"], "0.2.0")
+            token_02 = d1["preview_token"]
+            self.assertEqual(receipt.read_bytes(), before_receipt)
+
+            # 2. --apply without --preview-token is rejected cleanly
+            missing_tok = _cli(project, "upgrade", "--catalog", str(cat_dynamic), "--apply", "--json")
+            self.assertEqual(missing_tok.returncode, 1)
+            self.assertEqual(json.loads(missing_tok.stdout)["status"], "preview-stale")
+            self.assertEqual(receipt.read_bytes(), before_receipt)
+
+            # 3. Catalog advances to 0.3.0 before apply -> stale 0.2.0 token MUST be rejected
+            entry_03 = dict(
+                self.catalog_data["releases"][0],
+                version="0.3.0",
+                tag="v0.3.0",
+                url="star-code-0.3.0.zip",
+                sha256=releases._digest(zip_03),
+                bytes=len(zip_03),
+            )
+            cat_v2 = {"format": 1, "latest": "0.3.0", "releases": [entry_03, *cat_v1["releases"]]}
+            cat_dynamic.write_text(json.dumps(cat_v2), encoding="utf-8")
+            stale = _cli(project, "upgrade", "--catalog", str(cat_dynamic), "--apply", "--preview-token", token_02, "--json")
+            self.assertEqual(stale.returncode, 1)
+            stale_data = json.loads(stale.stdout)
+            self.assertEqual(stale_data["status"], "preview-stale")
+            self.assertFalse(stale_data["changed"])
+            self.assertEqual(releases.detect_installations(project)[0]["version"], "0.1.0-beta.3")
+
+            # 4. Explicit --select with mismatched token also rejected
+            bad_sel = _cli(project, "versions", "--select", "0.3.0", "--catalog", str(cat_dynamic), "--apply", "--preview-token", token_02, "--json")
+            self.assertEqual(bad_sel.returncode, 1)
+            self.assertEqual(json.loads(bad_sel.stdout)["status"], "preview-stale")
+            self.assertEqual(releases.detect_installations(project)[0]["version"], "0.1.0-beta.3")
+
+            # 5. Fresh preview + matching preview_token applies cleanly
+            p2 = json.loads(_cli(project, "upgrade", "--catalog", str(cat_dynamic), "--json").stdout)
+            self.assertEqual(p2["target_version"], "0.3.0")
+            applied = _cli(project, "upgrade", "--catalog", str(cat_dynamic), "--apply", "--preview-token", p2["preview_token"], "--json")
+            self.assertEqual(applied.returncode, 0, applied.stderr)
+            self.assertEqual(json.loads(applied.stdout)["status"], "upgraded")
+            self.assertEqual(releases.detect_installations(project)[0]["version"], "0.3.0")
+
+    def test_local_bundle_upgrade_rolls_back_mid_write_failure_and_allows_retry(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            user_file = project / "notes.txt"
+            user_file.write_text("owner notes\n", encoding="utf-8")
+            (project / "AGENTS.md").write_text("# Owner rules\nPreserve me.\n", encoding="utf-8")
+            self._install_old_adapter(project, "opencode", merge=True)
+            _cli(project, "start", "Demo", "--platform", "web", "--experience", "beginner", "--language", "Python", "--save")
+            _cli(project, "workflow", "init", "--run-id", "u1", "--target", "app", "--revision", "r1", "--source-owner", "lead")
+
+            receipt = project / ".star-code-install-opencode.json"
+            before_receipt = receipt.read_bytes()
+            before_agents = (project / "AGENTS.md").read_bytes()
+            before_profile = (project / ".star-code/profile.sqlite3").read_bytes()
+            before_wf = (project / ".star-code/workflow.sqlite3").read_bytes()
+            before_managed = {
+                name: (project / name).read_bytes()
+                for name in json.loads(before_receipt)["files"]
+            }
+
+            new_files = importlib.import_module("adapters.opencode").render(ROOT)
+            new_files[".opencode/new-subdir/added.txt"] = b"brand new file\n"
+
+            real_atomic = install._atomic_write
+            calls = {"n": 0}
+
+            def fail_on_second(path, data):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise OSError("Simulated mid-upgrade disk error")
+                return real_atomic(path, data)
+
+            with mock.patch.object(install, "_atomic_write", side_effect=fail_on_second):
+                with self.assertRaises(OSError):
+                    install.apply(project, "opencode", new_files, "upgrade", merge_instructions=True)
+
+            # Exact rollback verified: receipt, managed files, merged AGENTS.md, and user state untouched
+            self.assertEqual(receipt.read_bytes(), before_receipt)
+            self.assertEqual((project / "AGENTS.md").read_bytes(), before_agents)
+            for name, raw in before_managed.items():
+                self.assertEqual((project / name).read_bytes(), raw)
+            self.assertFalse((project / ".opencode/new-subdir/added.txt").exists())
+            self.assertFalse((project / ".opencode/new-subdir").exists())
+            self.assertEqual(user_file.read_text(encoding="utf-8"), "owner notes\n")
+            self.assertEqual((project / ".star-code/profile.sqlite3").read_bytes(), before_profile)
+            self.assertEqual((project / ".star-code/workflow.sqlite3").read_bytes(), before_wf)
+
+            # Immediate retry succeeds cleanly without conflict!
+            retried = install.apply(project, "opencode", new_files, "upgrade", merge_instructions=True)
+            self.assertEqual(retried["summary"], "upgraded")
+            self.assertTrue((project / ".opencode/new-subdir/added.txt").is_file())
+            self.assertTrue((project / "AGENTS.md").read_text(encoding="utf-8").startswith("# Owner rules\nPreserve me.\n"))
 
     def test_edge_cases_offline_tampered_nonofficial_and_modified_managed_file(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:

@@ -792,6 +792,31 @@ def _verify_installed_activation(project: Path, adapter: str, target_version: st
     json.loads(proc.stdout)
 
 
+def _preview_token(
+    adapter_name: str,
+    receipt_digest: str,
+    installed_version: str,
+    target_version: str,
+    archive_sha256: str,
+    added: list[str],
+    updated: list[str],
+    removed: list[str],
+    merged: list[str],
+) -> str:
+    payload = {
+        "adapter": adapter_name,
+        "receipt_sha256": receipt_digest,
+        "installed_version": installed_version,
+        "target_version": target_version,
+        "archive_sha256": archive_sha256,
+        "added": added,
+        "updated": updated,
+        "removed": removed,
+        "merged": merged,
+    }
+    return _digest(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
 def change_version(
     project: Path,
     target_version: str | None = None,
@@ -799,6 +824,7 @@ def change_version(
     adapter: str | None = None,
     catalog: str | Path | None = None,
     approve: bool = False,
+    preview_token: str | None = None,
     cancel: bool = False,
     merge_instructions: bool = False,
     _inject_failure: str | None = None,
@@ -946,12 +972,25 @@ def change_version(
                     "message": str(exc),
                 }
 
+            receipt_bytes_now = receipt_path.read_bytes()
+            token = _preview_token(
+                adapter_name,
+                _digest(receipt_bytes_now),
+                installed_v,
+                chosen_v,
+                entry["sha256"],
+                added,
+                updated,
+                removed,
+                merged,
+            )
             preview = {
                 "adapter": adapter_name,
                 "installed_version": installed_v,
                 "target_version": chosen_v,
                 "direction": direction,
                 "archive_sha256": entry["sha256"],
+                "preview_token": token,
                 "added": added,
                 "updated": updated,
                 "removed": removed,
@@ -975,13 +1014,26 @@ def change_version(
                     "changed": False,
                     "message": (
                         f"Preview ready to {direction} Star Code from {installed_v} to {chosen_v}. "
-                        "No files were modified. Pass --apply after explicit approval to proceed."
+                        f"No files were modified. Pass --apply --preview-token {token} after explicit approval to proceed."
+                    ),
+                    **preview,
+                }
+
+            if not preview_token or preview_token.strip() != token:
+                return {
+                    "status": "preview-stale",
+                    "changed": False,
+                    "supplied_preview_token": preview_token,
+                    "message": (
+                        "Approval token is missing or no longer matches the current preview "
+                        f"(adapter, installed state, target {chosen_v}, or file plan changed). "
+                        "No files were modified. Run a fresh preview and confirm its new preview_token."
                     ),
                     **preview,
                 }
 
             # Snapshot every managed file, merged file, and receipt BEFORE writing a single byte.
-            backup_receipt = receipt_path.read_bytes()
+            backup_receipt = receipt_bytes_now
             backup_owned = {name: (project / name).read_bytes() for name in old_record["files"]}
             backup_merged = {name: (project / name).read_bytes() for name in old_record.get("merged_files", {})}
             pre_data_digests = dict(data_state["digests"])

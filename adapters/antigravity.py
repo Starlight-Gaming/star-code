@@ -56,13 +56,13 @@ def render(bundle: Path) -> dict[str, bytes]:
         elif command == "upgrade":
             route += (
                 f" Run `python3 -B {PLUGIN}/starcode.py --project . upgrade` to preview first; "
-                "re-run with `--apply` only after explicit owner approval."
+                "re-run with `--apply --preview-token TOKEN` only after explicit owner approval."
             )
         elif command == "versions":
             route += (
                 f" Run `python3 -B {PLUGIN}/starcode.py --project . versions --form`, present choices "
                 "via `ask_question` (or plain-text options if unavailable), preview `--select VERSION`, "
-                "and add `--apply` only after explicit owner approval."
+                "and add `--apply --preview-token TOKEN` only after explicit owner approval."
             )
         routes.append(f"- `{command}` — {route}")
     dispatcher = (

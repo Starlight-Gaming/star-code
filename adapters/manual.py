@@ -78,7 +78,7 @@ python3 -B star-code/starcode.py --project . update
 ```
 
 Preview an upgrade (`upgrade`) or choose a compatible official version (`versions --select VERSION`),
-then re-run with `--apply` only after approving the preview. Nothing auto-updates silently.
+then re-run with `--apply --preview-token TOKEN` only after approving the preview. Nothing auto-updates silently.
 """
     files["star-code/START.md"] = guide.encode("utf-8")
     return files
