@@ -1,9 +1,10 @@
-"""Opt-in, offline verification using a local macOS coding runtime."""
+"""Opt-in, offline verification using a local macOS or Linux coding runtime."""
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,14 +20,15 @@ SANDBOX = "/usr/bin/sandbox-exec"
 
 
 def contained_command(binary, root):
-    parameters = {"BINARY": binary, "ROOT": root}
-    ancestors = []
-    for index, parent in enumerate(root.parents):
-        name = f"PARENT{index}"
-        parameters[name] = parent
-        ancestors.append(f'(literal (param "{name}"))')
+    if sys.platform == "darwin":
+        parameters = {"BINARY": binary, "ROOT": root}
+        ancestors = []
+        for index, parent in enumerate(root.parents):
+            name = f"PARENT{index}"
+            parameters[name] = parent
+            ancestors.append(f'(literal (param "{name}"))')
 
-    profile = """
+        profile = """
 (version 1)
 (deny default)
 (deny file-read* (with errno ENOENT))
@@ -39,11 +41,24 @@ def contained_command(binary, root):
 (allow sysctl-read)
 (allow process-info* (target self))
 """
-    profile += "(allow file-read-metadata " + " ".join(ancestors) + ")"
-    command = [SANDBOX]
-    for name, value in parameters.items():
-        command.extend(["-D", f"{name}={value}"])
-    return [*command, "-p", profile, str(binary)]
+        profile += "(allow file-read-metadata " + " ".join(ancestors) + ")"
+        command = [SANDBOX]
+        for name, value in parameters.items():
+            command.extend(["-D", f"{name}={value}"])
+        return [*command, "-p", profile, str(binary)]
+    if sys.platform == "linux":
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            raise unittest.SkipTest("Linux native sandbox verification requires bwrap.")
+        cmd = [bwrap, "--unshare-net", "--die-with-parent", "--proc", "/proc", "--dev", "/dev"]
+        for sysdir in ("/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d"):
+            if Path(sysdir).exists():
+                cmd.extend(["--ro-bind", sysdir, sysdir])
+        if not str(binary).startswith("/usr/"):
+            cmd.extend(["--ro-bind", str(binary), str(binary)])
+        cmd.extend(["--bind", str(root), str(root), str(binary)])
+        return cmd
+    raise unittest.SkipTest(f"Unsupported platform for native sandbox verification: {sys.platform}")
 
 
 def input_text(items):
@@ -51,10 +66,10 @@ def input_text(items):
             if part.get("type") == "input_text"]
 
 
-@unittest.skipUnless(BINARY, "Set STAR_CODE_CODEX_BINARY to opt into the macOS native test.")
+@unittest.skipUnless(BINARY, "Set STAR_CODE_CODEX_BINARY to opt into the native Codex runtime test.")
 class NativeDesktopRuntimeTests(unittest.TestCase):
     def test_offline_marketplace_and_ordinary_request(self):
-        self.assertEqual(sys.platform, "darwin", "This verification uses the macOS process sandbox.")
+        self.assertIn(sys.platform, ("darwin", "linux"), "This verification uses macOS sandbox-exec or Linux bwrap.")
         binary = Path(BINARY).resolve(strict=True)
         self.assertTrue(binary.is_file() and os.access(binary, os.X_OK))
         rendered = chatgpt.render(BUNDLE)
