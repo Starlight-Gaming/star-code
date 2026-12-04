@@ -2,7 +2,7 @@
 name: plain-english
 description: Explain project progress, decisions, risks, code, and evidence in everyday language. Apply to every meaningful owner-facing interaction, including ordinary requests.
 metadata:
-  version: "0.1.0-beta.3"
+  version: "0.2.0"
   maturity: "beta"
 ---
 
@@ -14,4 +14,4 @@ Use an approachable, respectful voice from the first request. Lead with the prac
 
 For `explain`, show the selected real code unchanged first, immediately followed by what it does, why it exists and how it helps the project; check nearby callers in scope and label inference. Keep `explain` read-only; refuse selections with secrets/tokens and ask for a safe smaller range. Non-slash hosts accept “Explain this code.”
 
-See [response guide](references/responses.md) for detail modes, frustration recovery, conflicting reviews, approval prompts and morning updates.
+See [response guide](references/responses.md) for detail modes, optional learning game, frustration recovery, conflicting reviews, approval prompts and morning updates.

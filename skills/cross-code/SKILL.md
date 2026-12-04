@@ -2,7 +2,7 @@
 name: cross-code
 description: Welcome a person starting a coding project, reuse known answers, and establish a revisable project profile and roadmap with at most three core questions.
 metadata:
-  version: "0.1.0-beta.3"
+  version: "0.2.0"
   maturity: "beta"
 ---
 
@@ -15,6 +15,6 @@ When someone describes a new software project in ordinary conversation, start he
    - “Where would you like your project to run?” (web, desktop, phone, several platforms, unsure)
    - “How much experience do you have with coding?” (never coded, beginner, intermediate, experienced, prefer not to say)
    - “Do you have a programming language in mind, or would you like help choosing one?” (specific language, help choosing, unsure)
-3. **Warm beginner commitment:** If the person says they have never coded, reply with this exact sentence: “That's completely okay. We can do this together.” Explicitly keep Plain English active with beginner-friendly depth and introduce `/explain` (or the host's equivalent) using real code from their own project.
+3. **Warm beginner commitment:** If the person says they have never coded, reply with this exact sentence: “That's completely okay. We can do this together.” Explicitly keep Plain English active with beginner-friendly depth, introduce read-only `/explain` (or the host's equivalent) using real code from their own project, and mention the optional, no-pressure guessing game they can try or skip anytime once their project has a small code file.
 4. **Save only with consent:** Ask permission before writing `.star-code/profile.sqlite3` (`start ... --save`), then read it back with `profile` to verify. Without project storage or save permission, keep choices in the conversation and state that limit clearly.
 5. **Language guidance & roadmap:** When asked for help choosing a language, read the [project profile guide](references/profile.md) and give a compact shortlist with one practical recommendation, clear benefit and tradeoff per option. End with a short roadmap tied to their actual idea (completed, current, next and why) and pass the confirmed profile to Code Design and Code Bounds.

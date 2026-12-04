@@ -1,5 +1,7 @@
 # Changes
 
+- `0.2.0` — Introduced the optional, no-pressure learning game alongside `/explain` for beginners once a project has safe source code.
+
 ## 0.1.0-beta.3
 
 - Broadened existing-stack manifest detection (C/C++, C#/.NET, Java, Ruby, PHP, Python legacy) and added look-before-asking guidance while preserving the exact beginner welcome and three-question cap.

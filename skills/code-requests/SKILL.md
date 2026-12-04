@@ -2,7 +2,7 @@
 name: code-requests
 description: Independently review a specific change or deliverable against requirements and evidence, and evaluate incoming review feedback with technical rigor. Consolidate findings by root cause and track verification and disposition.
 metadata:
-  version: "0.1.0-beta.3"
+  version: "0.2.0"
   maturity: "beta"
 ---
 

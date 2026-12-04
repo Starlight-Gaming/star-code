@@ -2,7 +2,7 @@
 name: code-compression
 description: Measure package, working-tree, build, repository and project-instruction footprint, identify the largest contributors, and verify authorized lossless reductions against behavior, speed and quality budgets.
 metadata:
-  version: "0.1.0-beta.3"
+  version: "0.2.0"
   maturity: "beta"
 ---
 

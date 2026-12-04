@@ -17,3 +17,7 @@ Use the existing authorized project's profile mechanism. Include the inferred go
 The portable interface provides a read-only `profile` helper returning saved choices as JSON (or `{}` for a fresh project). `start --form` previews missing questions and selectable options without saving. After explicit permission to persist, run `start` with the confirmed choices and `--save`, then read back with `profile` before claiming success. Changing one preference updates only that choice without restarting onboarding. Where persistence is unavailable, provide the concise profile in chat and state its session lifetime.
 
 For the puzzle above, a roadmap might say the goal and target are settled, the current decision is the language, and next comes the rule for a valid move so a first playable round can be checked. A roadmap describes work and evidence still needed; it grants no new permission.
+
+## Optional learning game for beginners
+
+Once a project has at least one safe source file, beginners who want hands-on practice can opt into a brief, read-only guessing challenge (`starcode.py --project . learn --form`) based on a short real snippet from their own project. Keep it strictly optional, ungraded and easy to skip or stop at any time. Never interrupt onboarding or ordinary coding tasks with a quiz, and always keep direct read-only `/explain` available without detours.
