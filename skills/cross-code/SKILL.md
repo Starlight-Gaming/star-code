@@ -2,7 +2,7 @@
 name: cross-code
 description: Welcome a person starting a coding project, reuse known answers, and establish a revisable project profile and roadmap with at most three core questions.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   maturity: "beta"
 ---
 

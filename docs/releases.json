@@ -1,14 +1,39 @@
 {
   "format": 1,
-  "latest": "v0.2",
+  "latest": "v0.2.1",
   "releases": [
+    {
+      "version": "0.2.1",
+      "display_version": "v0.2.1",
+      "tag": "v0.2.1",
+      "date": "2026-12-04",
+      "channel": "release",
+      "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
+      "sha256": "0d4a77ed32779ce2d4e799c0e180b68b19aa0070a1a0064cac3d827b730edeab",
+      "bytes": 197089,
+      "min_python": "3.9",
+      "schema_version": 1,
+      "adapters": [
+        "antigravity",
+        "chatgpt",
+        "claude",
+        "manual",
+        "opencode"
+      ],
+      "changelog": [
+        "Added preview-token approval binding, scope/downgrade guardrails, and lock re-checks for /update, /upgrade, and /versions.",
+        "Added automatic rollback for interrupted local-bundle install.py upgrades and fixed Claude quality command schema links.",
+        "Added opt-in workflow signoff --require-recheck and opt-in install.py --foundations-only startup rule."
+      ],
+      "known_limitations": []
+    },
     {
       "version": "0.2.0",
       "display_version": "v0.2",
       "tag": "v0.2",
       "date": "2026-12-04",
       "channel": "release",
-      "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
+      "url": "https://github.com/Starlight-Gaming/star-code/releases/download/v0.2/star-code-v0.2.zip",
       "sha256": "ac74ff631867cd393138d05ada630dcb299e5888bc2a3151592fd8f4590dfe1f",
       "bytes": 191153,
       "min_python": "3.9",
@@ -25,7 +50,9 @@
         "Added an optional, ungraded read-only learning game in Plain English, Cross-Code, and starcode.py learn.",
         "Added user-controlled /update, /upgrade, and /versions commands with verified integrity, compatibility checks, and automatic rollback."
       ],
-      "known_limitations": []
+      "known_limitations": [
+        "Predates v0.2.1 preview-token binding, local-bundle upgrade rollback, Claude quality schema link fix, --require-recheck, and --foundations-only."
+      ]
     },
     {
       "version": "0.1.0-beta.3",

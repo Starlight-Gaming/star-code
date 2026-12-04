@@ -2,7 +2,7 @@
 name: code-hygiene
 description: Inventory an authorized workspace, protect active work and evidence, verify recovery, and carry out covered reversible cleanup or safe git worktree stewardship at a phase boundary or on request.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   maturity: "beta"
 ---
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,7 @@ def _build_synthetic_release_zip(version: str, *, extra_file: tuple[str, bytes] 
     for name in list(members):
         if name.startswith("skills/") and name.endswith("/SKILL.md"):
             text = members[name].decode("utf-8")
-            members[name] = text.replace('version: "0.2.0"', f'version: "{version}"', 1).encode("utf-8")
+            members[name] = re.sub(r'version: "[^"]+"', f'version: "{version}"', text, count=1).encode("utf-8")
     if extra_file is not None:
         rel, data = extra_file
         members[rel] = data
@@ -282,8 +283,9 @@ class VersionManagementTests(unittest.TestCase):
                     result = _cli(project, "upgrade", "--catalog", str(catalog), "--json", *flags)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     report = json.loads(result.stdout)
+                    current_ver = json.loads((ROOT / "plugin.json").read_bytes())["version"]
                     self.assertEqual(report["status"], "no-newer-release")
-                    self.assertEqual(report["installed_version"], "0.2.0")
+                    self.assertEqual(report["installed_version"], current_ver)
                     self.assertEqual(report["latest_version"], "0.1.0-beta.3")
                     self.assertFalse(report["changed"])
                     self.assertIn("versions --select", report["message"])

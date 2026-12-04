@@ -12,10 +12,10 @@ import urllib.request
 import zipfile
 
 
-RELEASE = "v0.2"
+RELEASE = "v0.2.1"
 ARCHIVE_URL = "https://starlight-gaming.github.io/star-code/star-code-beta.zip"
-ARCHIVE_SHA256 = "ac74ff631867cd393138d05ada630dcb299e5888bc2a3151592fd8f4590dfe1f"
-ARCHIVE_BYTES = 191153
+ARCHIVE_SHA256 = "0d4a77ed32779ce2d4e799c0e180b68b19aa0070a1a0064cac3d827b730edeab"
+ARCHIVE_BYTES = 197089
 ACTIVATION = {
     "antigravity": "Open this local project in Antigravity. Check that Star Code is enabled in Customizations under Installed, then open a fresh project conversation.",
     "chatgpt": "Open this project in Codex and start a new chat. To add Star Code to the plugin picker, select Star Code from its marketplace in Plugins and click Install.",

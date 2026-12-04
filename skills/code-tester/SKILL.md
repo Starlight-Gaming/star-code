@@ -2,7 +2,7 @@
 name: code-tester
 description: Verify ordinary software behavior against its requirements, reproduce correctness defects, check for regressions and report exactly which paths were tested. Use for a baseline, a focused check, a bounded bug hunt or a recheck after cleanup.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   maturity: "beta"
 ---
 
