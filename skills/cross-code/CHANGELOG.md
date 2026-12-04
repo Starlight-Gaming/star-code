@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.0-beta.3
+
+- Broadened existing-stack manifest detection (C/C++, C#/.NET, Java, Ruby, PHP, Python legacy) and added look-before-asking guidance while preserving the exact beginner welcome and three-question cap.
+
 ## 0.1.0-beta.2
 
 An ordinary new-project idea triggers onboarding. Reuse confirmed preferences and ask only for missing choices using the available question control.

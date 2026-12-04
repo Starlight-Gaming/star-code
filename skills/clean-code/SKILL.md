@@ -2,18 +2,18 @@
 name: clean-code
 description: Improve implementation clarity and remove genuine duplication within an approved design while preserving caller-visible behavior. Use for scoped refactoring, local API clarity, comment stewardship and documentation accuracy.
 metadata:
-  version: "0.1.0-beta.2"
+  version: "0.1.0-beta.3"
   maturity: "beta"
 ---
 
 # Clean Code
 
-Help the next maintainer understand what the code guarantees and where to change it. Begin with the specific difficulty they face, such as two copies of an error-prone rule or a routine whose callback order is hard to follow.
+Help the next maintainer understand what the code guarantees and where to change it, using the smallest complete transformation that preserves behavior.
 
-1. Apply Code Bounds and Plain English. When used alone, determine the approved paths, edit mode, exclusions, exact working state and ownership. Honor any current pause or expiry. Preserve other people's edits. If asked for advice, return a proposed change. A cleanup request confers no authority to redesign the system, introduce dependencies or change its public contract.
-2. Inspect the actual callers, baseline checks and known gaps. Reuse the Code Tester baseline when supplied. For standalone work, a focused baseline suffices where it can demonstrate the contracts at risk. Define observable behavior and select safe checks before editing. Inspect filesystem, subprocess and service effects before executing them. When a path cannot be verified safely, narrow the edit or expose the gap.
-3. Improve only authorized implementation within the approved architecture. Use names that describe the domain, make order and ownership visible, and remove duplicate logic once its semantics match. Retain caller-specific differences. See [the refactoring playbook](references/refactoring.md) for extractions, API clarity, comments and frequent paths. Route a behavior defect to Code Tester and a new system-wide ownership decision to Code Structure.
-4. Check each cohesive change from its public or ordinary entry point when practical. Examine the complete resulting diff for unintended changes to ordering, cleanup, cancellation, data formats, lifetimes or costs. Preserve assertions. Keep public API_MAP.md and internal CODE_MAP.md current where used. Share map updates through their existing owners.
-5. Give Code Tester the [post-cleanup handoff](references/handoff.md) once. A standalone run may execute scoped comparisons directly and label them as self-verification. If an independent gate was required and unavailable, record it as blocked. End with the tested source, what became easier to maintain, and remaining limits.
+1. **Scope & baseline:** Apply Code Bounds and Plain English. Confirm approved paths, exclusions, working state and ownership; preserve other edits. Inspect callers and reuse the Code Tester baseline (or run a focused safe baseline check) before editing. Cleanup grants no authority to redesign architecture, add dependencies or alter public contracts.
+2. **Surgical diff discipline:** Every changed hunk must trace directly to the authorized task or an unavoidable supporting caller update. Match surrounding conventions; do not reformat untouched lines or rewrite unrelated comments. Clean up only orphans created by your change—report pre-existing unrelated dead code without deleting it unless authorized.
+3. **Caller-aware clarity & reuse:** Before extracting a helper or patching shared logic, search every caller so shared defects are fixed once and distinct caller policies stay intact. Remove duplication only when semantics genuinely match; avoid speculative abstractions and arbitrary line-count targets. Record intentional simplifications with `shortcut: <limit>, <when to upgrade>` (inspect read-only with `starcode.py --project . audit shortcuts`). See [the refactoring playbook](references/refactoring.md).
+4. **Preserve contracts & maps:** Route behavior defects to Code Tester and cross-module ownership changes to Code Structure. Keep intermediate states buildable, preserve assertions, and update `API_MAP.md` / `CODE_MAP.md` where used.
+5. **Verified handoff:** Hand the diff and preserved-contract inventory to Code Tester using the [post-cleanup handoff](references/handoff.md) (or label scoped self-checks clearly when standalone). Never claim a clean diff proves behavioral equivalence.
 
-Use project-relative locations and redact sensitive data from reports. Distinguish maintainability work, optional preferences and behavioral repairs. Each requires its own evidence. See the [skill changelog](CHANGELOG.md) for this instruction version.
+Use project-relative paths, redact sensitive data, and separate maintainability improvements, optional preferences and behavioral repairs. See [skill changelog](CHANGELOG.md).

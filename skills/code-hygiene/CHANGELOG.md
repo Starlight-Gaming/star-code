@@ -1,5 +1,9 @@
 # Code Hygiene changes
 
+## 0.1.0-beta.3
+
+- Added git submodule vs worktree guard, native-tool-first isolation, provenance-checked removal, zero --force dirty-tree protection, typed discard confirmation and read-only commit drafting.
+
 ## 0.1.0-beta.1
 
 Introduces an owner-scoped inventory, evidence retention, recovery checks and reversible cleanup. Records workspace size changes separately from physical space recovered.

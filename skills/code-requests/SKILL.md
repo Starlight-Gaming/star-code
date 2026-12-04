@@ -1,19 +1,19 @@
 ---
 name: code-requests
-description: Independently review a specific change or deliverable against requirements and evidence. Consolidate findings by root cause and track their verification and disposition.
+description: Independently review a specific change or deliverable against requirements and evidence, and evaluate incoming review feedback with technical rigor. Consolidate findings by root cause and track verification and disposition.
 metadata:
-  version: "0.1.0-beta.2"
+  version: "0.1.0-beta.3"
   maturity: "beta"
 ---
 
 # Code Requests
 
-Give the owner an independent, candid assessment they can act on. Treat the person with care and apply the same evidence standard to positive and negative conclusions. Use the current scope receipt and carry covered permissions forward. Default to read-only review. Review-only access to a remote revision supports source inspection. Claim execution only when the command and outcome were actually observed on that revision.
+Deliver candid, evidence-backed reviews and evaluate incoming feedback with technical rigor rather than performative agreement. Carry forward Code Bounds and Plain English; default to read-only review. Claim execution only when observed on the exact candidate revision.
 
-1. Identify the request, permissions, exact baseline and candidate, constraints, existing findings and independent test evidence. Record which part of the change you inspected and which parts remain open. If the author is the only available reviewer, label the check a self-review and leave independent sign-off open.
-2. Trace each meaningful claim to revision, project-relative path and symbol or lines. Compare observed and expected behavior. Distinguish demonstrated defects, source-backed risks, preferences and unresolved questions. Check build freshness, test entry points and the integrity of assertions before treating a reported pass as evidence. Delegate authorized execution to Code Tester if available.
-3. Use a relevant permitted professional reference when a comparison helps answer the request. Identify the actual inspected material and differences in scope, deployment, language, maturity and testability. A convention alone does not establish a defect. Give independent corroboration its provenance.
-4. Reconcile existing records by root cause. Keep one canonical finding and owner per cause, retaining distinct triggers and confirmations. Preserve separate records for different causes even when symptoms look alike. Use the [finding and closure playbook](references/findings.md) to assign priority, acceptance criteria, routing and evidence.
-5. Re-review the exact candidate after reported repairs. Mark a change as awaiting verification until evidence meets the acceptance criteria. Close or update external records only with applicable permission. Preparing a draft, creating an issue, reviewing a pull request, merging and releasing have separate effects and authority.
+1. **Connected-code scope:** Identify baseline, candidate revision, requirements, existing findings and test evidence. Read beyond the diff—trace callers, callees, tests and configuration for touched code, and state your assumed load/concurrency context explicitly. Label self-reviews honestly when no independent reviewer exists.
+2. **Concrete evidence bar:** Cite project-relative paths, symbols/lines and exact revisions. Every defect requires a concrete failure scenario (“no concrete failure case, no defect”) and its practical `If skipped` impact. Respect documented `shortcut: <limit>, <trigger>` ceilings unless assumed load exceeds them. Separate bugs, risks, preferences and open questions; explicitly list unchecked areas under **Not inspected / Declined to judge**.
+3. **Receive review feedback critically:** When reviewing external, human or automated suggestions, verify each claim against actual source, callers and requirements before changing code. Classify each item as `accept`, `defer`, `reject-with-evidence`, or `clarify`; push back respectfully with line-cited proof on false claims or unrequested scope additions, and avoid stalling independent clear fixes behind one unrelated question. See [the finding and closure playbook](references/findings.md).
+4. **Root-cause consolidation:** Keep one canonical finding and accountable owner per root cause while retaining distinct triggers and confirmations. Defer minor items explicitly with rationale and trigger rather than hiding or falsely rejecting them.
+5. **Verified closure & integration options:** Re-review the exact fixed candidate before closing items (`fixed-pending-verification` → `verified`). Once all acceptance checks pass, present clear authorized integration choices (merge locally, prepare PR, or keep as-is); never merge, push, publish or close external records automatically.
 
-Deliver a short Owner Summary with impact, next action and any decision needed. In Engineering Evidence, identify unique findings and corroborations, covered and uncovered areas, source identity, evidence classes, open risks and verification results. Route architecture to Code Structure, local clarity to Clean Code and runtime correctness to Code Tester. A review can conclude with no demonstrated findings while still recording untested behavior.
+Deliver a concise Owner Summary (impact, verdict, next decision, not checked) plus Engineering Evidence routing architecture to Code Structure, local clarity to Clean Code and runtime checks to Code Tester. See [skill changelog](CHANGELOG.md).

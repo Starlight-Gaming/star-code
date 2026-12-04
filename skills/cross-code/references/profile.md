@@ -2,7 +2,7 @@
 
 ## Use what the person already told you
 
-A request for “a small browser puzzle” supplies a project goal and web target. If the person has already named a language or said this is their first program, skip those questions too. If they want to stay with an existing language, use it unless a consequential incompatibility needs discussion. A project that already builds and runs has useful evidence about its stack. Inspect only authorized project materials.
+A request for “a small browser puzzle” supplies a project goal and web target. If the person has already named a language or said this is their first program, skip those questions too. Always inspect authorized project manifests first (`pyproject.toml`, `requirements.txt`, `setup.py`, `package.json`, `tsconfig.json`, `Cargo.toml`, `go.mod`, `Package.swift`, `CMakeLists.txt`, `meson.build`, `Makefile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `*.csproj`/`*.sln`, `Gemfile`, `composer.json`). If a working stack is present, acknowledge it and skip language selection unless a real compatibility constraint requires discussion.
 
 ## Help choose a language
 
@@ -12,6 +12,8 @@ For a small browser puzzle, JavaScript can run directly in the browser and offer
 
 ## Save and reuse a profile
 
-Use the existing authorized project's profile mechanism. Include the inferred goal, target platforms, experience or skip, preferred explanation depth, selected language/toolchain or open shortlist, constraints, rationale and unresolved decisions. Store only relevant project information. The portable interface provides a read-only `profile` helper. It returns a JSON object of saved choices and an empty object for a fresh project. `start --form` returns the current choices and only the missing questions, each with its field, prompt and selectable options. It previews the form without saving. A host can also construct the same form directly from this skill. After permission to persist, use `start` with the confirmed choices and `--save`. Read the saved values back before claiming success. Reuse those answers next time. A change to one preference does not restart onboarding. Where persistence is unavailable, give the person the concise profile to reuse and state its current lifetime.
+Use the existing authorized project's profile mechanism. Include the inferred goal, target platforms, experience or skip, preferred explanation depth (`beginner-friendly`, `concise`, or `detailed`), selected language/toolchain or open shortlist, constraints, rationale and unresolved decisions. Store only relevant project information.
 
-For the puzzle above, a roadmap might say the goal and target are settled, the current decision is the language, and next comes the rule for a valid move so a first playable round can be checked. A roadmap describes work and evidence the team still needs. It grants no new permission.
+The portable interface provides a read-only `profile` helper returning saved choices as JSON (or `{}` for a fresh project). `start --form` previews missing questions and selectable options without saving. After explicit permission to persist, run `start` with the confirmed choices and `--save`, then read back with `profile` before claiming success. Changing one preference updates only that choice without restarting onboarding. Where persistence is unavailable, provide the concise profile in chat and state its session lifetime.
+
+For the puzzle above, a roadmap might say the goal and target are settled, the current decision is the language, and next comes the rule for a valid move so a first playable round can be checked. A roadmap describes work and evidence still needed; it grants no new permission.

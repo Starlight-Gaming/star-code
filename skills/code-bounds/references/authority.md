@@ -8,13 +8,21 @@ For each proposed action compare the actual target, effect, actor, purpose and c
 
 ## Keep one owner for an operation
 
-A single coordinator represents the owner's current instructions. Use the established coordinator, supervisor and worker roles where available. A solo practitioner owns coordination directly. Assign one executor for each mutation or shared resource. Write a bounded brief with actual project/source identity, allowed targets and effects, exclusions, dependency, completion condition, pause state, applicable grant, and exact instructions the lead read with revision or digest. Each recipient reads its own applicable instructions. Escalate a missing or stale receipt once through the known parent. Pause conflicting edits until ownership is resolved.
+A single coordinator represents the owner's current instructions. Use the established coordinator, supervisor and worker roles where available; a solo practitioner coordinates directly. Assign one executor for each mutation or shared resource. Write a bounded brief with actual project/source identity, allowed targets and effects, exclusions, dependency, completion condition, pause state, applicable grant, and exact instructions the lead read with revision or digest. Each recipient reads its own applicable instructions. Escalate a missing or stale receipt once through the known parent. Pause conflicting edits until ownership is resolved.
+
+Keep delegated handoffs compact: pass file-backed task briefs or diff paths when a host supports subagents, ask workers for concise summaries (under 15 lines) with `path:line` evidence, and **verify absence claims** (“no issues”, “no matches”) with at least one targeted check before accepting them. Disallow recursive worker spawning unless explicitly authorized.
 
 Relay revocation or pause to affected participants and verify acknowledgment before describing them as stopped. Do not assume an unresponsive participant has stopped. Keep read-only independent work within its own current grant. Report questions through the coordinator and reuse the one answer for covered assignments.
 
 ## Work while the owner is away
 
-Require an explicit unattended grant for this finite task with permitted targets/actions, exclusions, duration and conditions. Carry its identity across covered work. Continue routine safe steps and contained tests without repeatedly asking. When a new dependency requires a supervised decision, mark that step and its dependents held and continue independent authorized work. Peer review can inform a safer option. It cannot supply consent, supervision or platform approval. Stop on completion, expiration, pause, revocation, or exhaustion of authorized work. Leave a private checkpoint with completed, failed, blocked and pending outcomes. The owner returning does not automatically resume a sensitive operation.
+Require an explicit unattended grant for this finite task with permitted targets/actions, exclusions, duration and conditions. Carry its identity across covered work. Continue routine safe steps and contained tests without repeatedly asking. When a new dependency requires a supervised decision, mark that step and its dependents held and continue independent authorized work. Peer review can inform a safer option; it cannot supply consent, supervision or platform approval. Stop on completion, expiration, pause, revocation, or exhaustion of authorized work. Record routine autonomous tie-break rulings concisely (`Ruling: what — why — impact if changed`) and leave a private checkpoint (`starcode.py --project . workflow morning`) with completed, failed, blocked and pending outcomes. The owner returning does not automatically resume a sensitive operation.
+
+## Detect competing instructions and triage stalled runs (read-only)
+
+When conflicting rules or stale skill paths are suspected, run a read-only check (`python3 -B starcode.py --project . audit instructions`) to report exact instruction files, byte sizes, duplicate blocks and broken relative references. Present a minimal, reversible recommendation; never rewrite global user rules or disable other plugins without explicit authority.
+
+When the owner asks why a session repeated work, stalled or missed a requirement, inspect only authorized project records (`.star-code/workflow.sqlite3`, git status/log and user-supplied excerpts). Reconstruct what was requested, what was granted, what actually ran and what blocked progress, then propose one concrete correction. Do not scrape unrelated raw session logs or claim a diagnosis from missing records.
 
 ## Check containment and recover safely
 

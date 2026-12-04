@@ -2,18 +2,18 @@
 name: code-structure
 description: Inspect module ownership, dependencies, public interfaces, resource lifetimes and build boundaries. Use for architectural assessment or a proposed cross-module migration.
 metadata:
-  version: "0.1.0-beta.2"
+  version: "0.1.0-beta.3"
   maturity: "beta"
 ---
 
 # Code Structure
 
-Explain where responsibilities live, what depends on them and how the project could change safely. Begin within the current project, approved operations and exact source identity. Use existing scope and approval records. Standalone assessment is read-only. Keep the practical explanation accessible at the owner's preferred depth.
+Explain where responsibilities live, what depends on them and how the software can evolve safely. Work within the current Code Bounds scope and exact source identity; standalone assessment is read-only. Present practical impact in Plain English at the owner's preferred depth.
 
-1. Read the relevant Code Tester baseline, design, build inputs and existing project maps when available. Trace a normal entry point into its modules and back to the caller. Include startup, failure and teardown when resource ownership matters. Separate directly inspected edges from inferred or runtime-reported edges.
-2. Build a responsibility and ownership matrix with modules, state, creators, readers, writers, release paths, public contracts and allowed dependency directions. Identify platform-specific edges and generated or version-sensitive inputs. For a reproducible build, identify toolchain and input versions, configuration, commands and clean-build evidence.
-3. Support each concern with a source location, a real consequence and the affected callers. Identify cycles, repeated policy with incompatible outcomes, missing lifecycle owners, fragile initialization order or platform assumptions only where the evidence supports them. File length and personal style alone do not establish a defect.
-4. Propose the smallest coherent migration. Compare viable alternatives and tradeoffs. Name each moved responsibility, old and new dependency direction, compatibility obligations, one edit owner, ordering, recovery boundary and acceptance check. Use the [ownership and migration playbook](references/ownership.md) for multi-module changes.
-5. Put internal ownership and dependencies in the existing CODE_MAP.md or equivalent. Public caller obligations belong in API_MAP.md or equivalent. Obtain applicable authority before changing either file or implementing a migration. Refer ordinary behavior defects to Code Tester and approved local extractions to Clean Code. Report open constraints and unverified claims.
+1. **Trace real boundaries:** Read the Code Tester baseline, design, build rules and maps (`API_MAP.md` / `CODE_MAP.md`) when available. Trace normal entry points across modules, including startup, failure and teardown. Separate directly inspected edges from inferred or runtime-reported edges.
+2. **Ownership & dependency matrix:** Map modules, mutable state, creators, readers, writers, cleanup paths, public contracts, platform-specific edges and generated/version-sensitive build inputs. Before flagging any module or export as unused, search the whole tree including dynamic loaders, string names and config files.
+3. **Evidence-backed concerns:** Tie every structural finding to exact source paths, affected callers and concrete impact (cycles, split state ownership, incompatible duplicate validation, fragile init order, clean-build gaps). File length or style preference alone is not a structural defect.
+4. **Reversible migrations:** Propose the smallest coherent target architecture with tradeoffs. For cross-module changes or schema/API/config/dependency transitions, follow the [ownership and migration playbook](references/ownership.md) (`Expand → Migrate → Verify → Contract`), keeping intermediate states buildable and moving one ownership boundary per verified slice. Never perform destructive contraction without separate authorization.
+5. **Shared maps & handoffs:** Record internal ownership in `CODE_MAP.md` and public obligations in `API_MAP.md` only when authorized. Route behavior bugs to Code Tester and approved local extractions to Clean Code; report unverified claims and open constraints clearly.
 
-When an owner requests a professional comparison, inspect a relevant permitted reference and state the specific design choice it demonstrates. Account for differences in audience, deployment and guarantees. A comparison is evidence for a tradeoff, never permission to import code.
+When comparing against an external reference project, cite the inspected choice and account for differences in scope, language and deployment; comparison informs tradeoffs, never permission to copy code.
