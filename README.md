@@ -18,7 +18,7 @@ python3 -B install.py install manual "PROJECT"
 python3 -B install.py upgrade manual "PROJECT"
 ```
 
-When an existing project already has an `AGENTS.md` (for Codex or OpenCode), pass `--merge-instructions` to append Star Code inside `<!-- star-code:start -->` / `<!-- star-code:end -->` markers while preserving your existing rules untouched.
+When an existing project already has an `AGENTS.md` (for Codex or OpenCode), pass `--merge-instructions` to append Star Code inside `<!-- star-code:start -->` / `<!-- star-code:end -->` markers while preserving your existing rules untouched. For mature codebases that do not need first-project onboarding in the always-on rule, pass `--foundations-only` to load only Code Bounds and Plain English on every turn while keeping `cross-code` and `start` available on demand.
 
 Open the generated `star-code/START.md` in your project and add its foundation paragraph to your environment's project instructions. A conversation-only environment can accept the instructions and selected skill files at the beginning of a chat. Describe your idea in your own words. If you have already picked a platform or language, include it. Onboarding asks only for the choices it still needs.
 
@@ -44,7 +44,7 @@ Select some code and ask **“Explain this code in my project.”** You’ll see
 | `upgrade` | Preview and, with explicit approval, install the latest compatible official release |
 | `versions` | Pick a compatible official release (including older versions) to preview or install safely |
 
-Code Bounds and Plain English apply throughout. A review is read-only by default. A bounded grant can carry routine work across skills and workers. A held action keeps its reason while independent authorized work continues. A plan or a passing check grants no release authority.
+Code Bounds and Plain English apply throughout. A review is read-only by default. A bounded grant can carry routine work across skills and workers. A held action keeps its reason while independent authorized work continues. A plan or a passing check grants no release authority. Star Code installs no host hooks by default, so the coordinated `quality` order is model-honored guidance; if you want a hard workflow-store gate before recording sign-off, pass `--require-recheck` to `starcode.py --project "PROJECT" workflow signoff`.
 
 ## Portable tools
 

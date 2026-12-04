@@ -6,7 +6,7 @@ from pathlib import Path
 from adapters.common import core_files, foundation_text, onboarding_text
 
 
-def render(bundle: Path) -> dict[str, bytes]:
+def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]:
     files = core_files(bundle, ".opencode")
     registry = json.loads((bundle / "shared/commands.json").read_text(encoding="utf-8"))
     startup = foundation_text(".opencode/skills", bundle)
@@ -22,7 +22,8 @@ def render(bundle: Path) -> dict[str, bytes]:
         "header, a question and labeled options. Enable multiple selections for targets "
         "when appropriate. A dismissed form leaves those choices open.",
     )
-    startup += "\n" + onboarding
+    if include_onboarding:
+        startup += "\n" + onboarding
     files["AGENTS.md"] = startup.encode("utf-8")
     for command, skill in registry["commands"].items():
         if command == "quality":

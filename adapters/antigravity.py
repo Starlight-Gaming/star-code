@@ -9,7 +9,7 @@ from adapters.common import core_files, foundation_text, onboarding_text
 PLUGIN = ".agents/plugins/star-code"
 
 
-def render(bundle: Path) -> dict[str, bytes]:
+def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]:
     files = core_files(bundle, PLUGIN)
     registry = json.loads(files[f"{PLUGIN}/shared/commands.json"])
     manifest = {
@@ -33,7 +33,9 @@ def render(bundle: Path) -> dict[str, bytes]:
         "for experience or language guidance. If the tool is unavailable, offer the "
         "choices in chat."
     )
-    rules = foundation_text(skill_root, bundle) + "\n" + onboarding_text(skill_root, native_question)
+    rules = foundation_text(skill_root, bundle) + (
+        "\n" + onboarding_text(skill_root, native_question) if include_onboarding else ""
+    )
     files[f"{PLUGIN}/rules/AGENTS.md"] = rules.encode()
     routes = []
     for command, owner in registry["commands"].items():

@@ -98,7 +98,8 @@
         "revision": {"$ref": "#/$defs/text"},
         "reviewer": {"$ref": "#/$defs/text"},
         "reviewed": {"$ref": "#/$defs/nonempty"},
-        "statement": {"$ref": "#/$defs/text"}
+        "statement": {"$ref": "#/$defs/text"},
+        "require_recheck": {"type": "boolean"}
       },
       "required": ["kind", "revision", "reviewer", "reviewed", "statement"],
       "additionalProperties": false

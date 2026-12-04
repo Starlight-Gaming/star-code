@@ -214,6 +214,16 @@ def signoff(state, event):
         support[key] = {"check": row["id"], "observed_revision": row["revision"]}
     require(any(v["observed_revision"] == state["revision"] for v in support.values()),
             "Sign-off needs at least one check of the final candidate.")
+    if event.get("require_recheck"):
+        has_recheck = any(
+            row["revision"] == state["revision"]
+            and row["source"] == "executed"
+            and row["outcome"] == "passed"
+            and ("recheck" in row["id"].casefold() or "recheck" in row["criterion"].casefold()
+                 or "recheck" in row["procedure"].casefold())
+            for row in state["coverage"]
+        )
+        require(has_recheck, "Sign-off with require_recheck needs a passing executed recheck on the current revision.")
     verdict = dict(event, support=support)
     if deferred:
         verdict["deferred_findings"] = deferred

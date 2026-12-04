@@ -96,7 +96,7 @@ def _command(name, skill, foundations, protocol, local, onboarding):
     ).encode()
 
 
-def render(bundle):
+def render(bundle, *, include_onboarding: bool = True):
     local_root = ".claude"
     local_files = core_files(bundle, local_root)
     plugin_files = {path[len(local_root) + 1:]: data for path, data in local_files.items()}
@@ -129,7 +129,7 @@ def render(bundle):
     account_onboarding = "Load star-code:cross-code for first-project onboarding.\n" + onboarding_text(
         None, NATIVE_QUESTION
     )
-    instructions = [account_foundations, account_onboarding]
+    instructions = [account_foundations, account_onboarding] if include_onboarding else [account_foundations]
     for skill in ("code-bounds", "plain-english"):
         source = plugin_files[f"skills/{skill}/SKILL.md"].decode()
         body = source.split("\n---\n", 1)[1].strip()
@@ -148,7 +148,7 @@ def render(bundle):
             name, skill, account_foundations, protocol, local=False, onboarding=account_onboarding
         )
     local_files[".claude/rules/star-code.md"] = (
-        foundation_text(".claude/skills", bundle) + "\n" + local_onboarding
+        foundation_text(".claude/skills", bundle) + ("\n" + local_onboarding if include_onboarding else "")
     ).encode()
     local_files["star-code-import/project-instructions.txt"] = account_instructions
     local_files["star-code-import/star-code.zip"] = _archive(plugin_files)

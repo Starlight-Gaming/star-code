@@ -3,10 +3,11 @@
 from adapters.common import core_files, foundation_text, onboarding_text
 
 
-def render(bundle):
+def render(bundle, *, include_onboarding: bool = True):
     files = core_files(bundle, "star-code")
     opening = foundation_text("star-code/skills", bundle)
-    onboarding = onboarding_text("star-code/skills")
+    onboarding = onboarding_text("star-code/skills") if include_onboarding else ""
+    onboarding_section = f"\n{onboarding}" if onboarding else ""
     guide = f"""# Use Star Code in your project
 
 Open your project with the environment you normally use. If it supports persistent project
@@ -19,8 +20,7 @@ are included in full. Supply a named playbook when the task calls for it.
 ## Instructions to import
 
 ````markdown
-{opening}
-{onboarding}
+{opening}{onboarding_section}
 When the user asks for a Star Code command, look up its name in
 `star-code/shared/commands.json`. Read the matching skill and the references it calls for.
 For quality or status, follow `star-code/shared/protocol.md`. Accept plain text choices

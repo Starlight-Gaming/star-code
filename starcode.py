@@ -889,6 +889,8 @@ def run_workflow_cli(scope, args):
             "reviewed": reviewed,
             "statement": args.statement,
         }
+        if args.require_recheck:
+            payload["require_recheck"] = True
     else:
         raise ValueError(f"Unknown workflow action: {action}")
     print(json.dumps(_workflow_run(scope, "apply", payload), indent=2, ensure_ascii=False))
@@ -1119,6 +1121,8 @@ def _add_workflow_parser(sub):
     p_sign.add_argument("--reviewer", required=True)
     p_sign.add_argument("--statement", required=True)
     p_sign.add_argument("--reviewed", action="append")
+    p_sign.add_argument("--require-recheck", action="store_true",
+                        help="opt-in hard gate: refuse sign-off unless a passing executed recheck exists for the current revision")
     p_sign.add_argument("--rev")
 
 

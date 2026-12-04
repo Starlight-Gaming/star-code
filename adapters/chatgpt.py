@@ -14,7 +14,7 @@ def json_bytes(value):
     return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def render(bundle: Path) -> dict[str, bytes]:
+def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]:
     files = core_files(bundle, PLUGIN)
     registry = json.loads(files[f"{PLUGIN}/shared/commands.json"])
     manifest_path = bundle / "plugin.json"
@@ -52,16 +52,20 @@ def render(bundle: Path) -> dict[str, bytes]:
         else:
             target = f"{PLUGIN}/skills/{owner}/SKILL.md"
         routes.append(f"- `Star Code {command}` → `{target}`")
-    instructions = (
-        "# Star Code project instructions\n\n"
-        + foundation_text(f"{PLUGIN}/skills", bundle)
-        + "\n" + onboarding_text(
+    onboarding_block = (
+        "\n" + onboarding_text(
             f"{PLUGIN}/skills",
             "Call request_user_input_async when the session exposes it. Otherwise call "
             "request_user_input if the active mode supports it. Group the missing choices "
             "in one form using the tool's supported question and option fields. Wait for "
             "the user's submitted answers, including after an asynchronous call.",
         )
+        if include_onboarding else ""
+    )
+    instructions = (
+        "# Star Code project instructions\n\n"
+        + foundation_text(f"{PLUGIN}/skills", bundle)
+        + onboarding_block
         + "\nWhen the user names a Star Code command, read its instructions below. "
         "Use the project profile for known answers. A request for explain is read-only. "
         "Run any local helper from the selected project only "

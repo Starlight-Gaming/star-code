@@ -660,10 +660,13 @@ def main(argv=None):
     parser.add_argument("project", type=Path, help="existing project directory")
     parser.add_argument("--merge-instructions", action="store_true",
                         help="When an existing AGENTS.md blocks install/upgrade, append a delimited Star Code section while preserving existing text.")
+    parser.add_argument("--foundations-only", action="store_true",
+                        help="Load only Code Bounds and Plain English in the always-on startup rule (leaving onboarding in cross-code and /start).")
     args = parser.parse_args(argv)
     try:
         adapter = importlib.import_module(f"adapters.{args.adapter}")
-        result = apply(args.project, args.adapter, adapter.render(BUNDLE), args.operation,
+        rendered = adapter.render(BUNDLE, include_onboarding=not args.foundations_only)
+        result = apply(args.project, args.adapter, rendered, args.operation,
                        merge_instructions=args.merge_instructions)
     except (ValueError, OSError, ImportError) as error:
         parser.exit(1, f"Installation stopped: {error}\n")

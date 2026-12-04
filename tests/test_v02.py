@@ -590,6 +590,55 @@ class VersionManagementTests(unittest.TestCase):
             self.assertEqual(conflict["status"], "conflict")
             self.assertEqual(managed.read_text(encoding="utf-8"), "# User local tweak\n")
 
+    def test_opt_in_require_recheck_signoff_gate(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            self.assertEqual(_cli(project, "workflow", "init", "--run-id", "g1", "--target", "app", "--revision", "r1", "--source-owner", "builder").returncode, 0)
+            self.assertEqual(_cli(project, "workflow", "criterion", "--id", "c1", "--expectation", "Works", "--method", "executed", "--owner", "tester").returncode, 0)
+            self.assertEqual(_cli(project, "workflow", "check", "--id", "chk-base", "--criterion", "c1", "--source", "executed", "--outcome", "passed", "--observer", "tester", "--procedure", "pytest", "--observation", "1 passed", "--exit-code", "0").returncode, 0)
+
+            # With --require-recheck, signoff without a passing executed recheck is refused
+            blocked = _cli(project, "workflow", "signoff", "--reviewer", "reviewer", "--statement", "looks good", "--require-recheck")
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn("require_recheck", blocked.stderr)
+
+            # Adding a passing executed post-cleanup recheck satisfies the opt-in gate
+            self.assertEqual(_cli(project, "workflow", "check", "--id", "chk-recheck", "--criterion", "c1", "--source", "executed", "--outcome", "passed", "--observer", "tester", "--procedure", "post-cleanup recheck pytest", "--observation", "1 passed", "--exit-code", "0").returncode, 0)
+            passed = _cli(project, "workflow", "signoff", "--reviewer", "reviewer", "--statement", "verified after recheck", "--require-recheck")
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+
+    def test_foundations_only_trims_startup_rule_while_keeping_cross_code_and_start(self):
+        targets = {
+            "antigravity": ".agents/plugins/star-code/rules/AGENTS.md",
+            "claude": ".claude/rules/star-code.md",
+            "chatgpt": "AGENTS.md",
+            "opencode": "AGENTS.md",
+            "manual": "star-code/START.md",
+        }
+        for adapter, rule_path in targets.items():
+            with self.subTest(adapter=adapter):
+                mod = importlib.import_module("adapters." + adapter)
+                full = mod.render(ROOT, include_onboarding=True)
+                lean = mod.render(ROOT, include_onboarding=False)
+                self.assertLess(len(lean[rule_path]), len(full[rule_path]) - 1000)
+                lean_text = lean[rule_path].decode("utf-8")
+                self.assertIn("# Code Bounds", lean_text)
+                self.assertIn("# Plain English", lean_text)
+                self.assertNotIn("Ask only missing core choices", lean_text)
+                self.assertTrue(any(p.endswith("skills/cross-code/SKILL.md") for p in lean))
+
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            proc = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "install.py"), "install", "claude", str(project), "--foundations-only"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(json.loads(proc.stdout)["summary"], "installed")
+            rule = (project / ".claude/rules/star-code.md").read_text(encoding="utf-8")
+            self.assertIn("# Code Bounds", rule)
+            self.assertNotIn("Ask only missing core choices", rule)
+            self.assertTrue((project / ".claude/commands/star-start.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

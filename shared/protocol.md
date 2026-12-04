@@ -13,6 +13,8 @@ In ordinary conversation, apply Code Bounds and Plain English before choosing a 
 
 Invoke a specialist directly when the user needs only its work. Use an additional pass for a specific unresolved criterion, changed source or new evidence within the existing grant. A new request or sensitive step needs its own applicable authorization. A blocked step holds only tasks that depend on it. Work ends at the finite task boundary.
 
+Star Code installs no host hooks by default, so this step order is advisory guidance honored by the model rather than an automatic runtime blocker. The private workflow store enforces only the events explicitly recorded in it; when you want a hard gate in the workflow store requiring a passing executed recheck on the final revision before sign-off, pass `--require-recheck` to `workflow signoff` (or `"require_recheck": true` on the `signoff` event).
+
 ## Private project record
 
 The coordinator reads and writes one transactional store at `.star-code/workflow.sqlite3` in the selected project. In a project that already has a live record, link the record and give each fact one owner. Treat the store, the approval text, profile and evidence as private. Use project-relative artifact paths and role labels. Never put secrets, private logs, or identifying details in examples or releases.
