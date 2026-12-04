@@ -18,7 +18,7 @@ import pack
 
 
 BUNDLE = "docs/star-code-beta.zip"
-BUNDLE_SHA256 = "b79d7d3c8caebcfb6a03740c51be121e2b955c4abdf8ff92c79d11cd1a29e431"
+BUNDLE_SHA256 = "92b88e2b3c007365c119d5602e31153320b6f6a22757d629814069e4139c55a3"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
@@ -33,16 +33,16 @@ INSTALL_RECIPE = "docs/install.txt"
 INSTALL_PROMPT = "docs/install-prompt.txt"
 INSTALL_SHA256 = {
     INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
-    INSTALL_HELPER: "0bf2786552df9666e20fc24789d4216e8f560f7eea718697d306ab92216c8192",
-    INSTALL_RECIPE: "b5fabd8eb547b5d15f0f66b41a62e6df7134b9e90d24ec237a9edb347e642ba8",
+    INSTALL_HELPER: "4cb9e39fcfa51e19263e5a59a53fe899dff21704db2a9c48a2c8d5fe6e3c3511",
+    INSTALL_RECIPE: "b914ae8a9b7968b3835c3a16046a7ec1a7489d4c4aa524079a027924744a2fd2",
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
-PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "LICENSE", "docs/.nojekyll", "docs/index.html", "docs/code.html",
+PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
                 "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
-MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.1.0-beta.2-manual.1"
+MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.1.0-beta.3-manual.1"
 SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
@@ -257,7 +257,7 @@ def audit(root, private_terms):
             recipe = json.loads(data)
             helper = {"url": SITE_ROOT + "install-star-code.py", "sha256": INSTALL_SHA256[INSTALL_HELPER]}
             package = {"url": SITE_ROOT + "star-code-beta.zip", "sha256": BUNDLE_SHA256,
-                       "version": "0.1.0-beta.2", "bytes": len(blob)}
+                       "version": "0.1.0-beta.3", "bytes": len(blob)}
             if recipe.get("helper") != helper or recipe.get("package") != package:
                 raise ValueError("Install recipe must pin the official helper and reviewed release")
             command = recipe.get("command", "")
