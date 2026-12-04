@@ -24,7 +24,7 @@ HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
 SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
-READER_SHA256 = "0f917007d8fd15e3ef12055e0b6c06bb00a3891a5f5e19e9f93cf3a5047c4d3b"
+READER_SHA256 = "439ce41e9d522c09e02592a179ff8168a631d101795095cd15d017209e0aad99"
 EXAMPLES_SCRIPT = "docs/examples.js"
 EXAMPLES_SHA256 = "23cde8e25d6c1b119efa5445f2005e35748d00a027cd4fde82433fce66929cad"
 INSTALL_SCRIPT = "docs/install.js"
@@ -251,8 +251,12 @@ def audit(root, private_terms):
             page.close()
         if name == EXAMPLES_SCRIPT and pack.digest(data) != EXAMPLES_SHA256:
             raise ValueError("Website demo script differs from the reviewed JavaScript")
-        if name == READER_SCRIPT and pack.digest(data) != READER_SHA256:
-            raise ValueError("Source reader script differs from the reviewed JavaScript")
+        if name == READER_SCRIPT:
+            if pack.digest(data) != READER_SHA256:
+                raise ValueError("Source reader script differs from the reviewed JavaScript")
+            match = re.search(rb'const releaseDigest = "([a-f0-9]{64})";', data)
+            if not match or match.group(1).decode("ascii") != BUNDLE_SHA256:
+                raise ValueError("Source reader releaseDigest does not match BUNDLE_SHA256")
         if name in INSTALL_SHA256 and pack.digest(data) != INSTALL_SHA256[name]:
             raise ValueError(f"Installer asset differs from its reviewed version in {name}")
         if name == INSTALL_RECIPE:
