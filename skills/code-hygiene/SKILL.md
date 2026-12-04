@@ -2,7 +2,7 @@
 name: code-hygiene
 description: Inventory an authorized workspace, protect active work and evidence, verify recovery, and carry out covered reversible cleanup or safe git worktree stewardship at a phase boundary or on request.
 metadata:
-  version: "0.1.0-beta.3"
+  version: "0.2.0"
   maturity: "beta"
 ---
 
@@ -14,6 +14,6 @@ Start with what the owner wants to retain, what this task created, and which pat
 2. **Protect before disposing:** Classify each candidate as **protected**, **active**, **reproducible**, **ambiguous**, or **approved for disposal**. Treat untracked user edits, hidden configs, deployed pages and verification artifacts as protected unless explicitly cleared—a folder name or ignore rule proves nothing.
 3. **Verify recovery & worktree safety:** Preview exact changes and recovery routes using [the recovery checklist](references/recovery.md). When isolated worktrees are requested, prefer host-native worktree controls, never auto-edit/commit `.gitignore` or install packages silently, verify worktree provenance before removal, never use `--force` on dirty trees, and require explicit typed confirmation (`discard`) before any irreversible discard.
 4. **Reversible execution:** Reconfirm item identity immediately before authorized moves/deletions. Prefer reversible staging into an approved destination with sufficient space; hold changed or newly active items and record partial failures accurately.
-5. **Confirm & report:** Verify retained work and recovery paths still work. Report moved/removed/retained items, workspace bytes moved separately from volume bytes freed, and any open decisions. When asked to draft a commit message, return concise Conventional Commit text read-only without running `git commit`.
+5. **Confirm & report:** Verify retained work and recovery paths still work. Report moved/removed/retained items, workspace bytes moved separately from volume bytes freed, and any open decisions. When asked to draft a commit message, return concise Conventional Commit text read-only without running `git commit`. For user-controlled `/update`, `/upgrade` or `/versions` requests, follow [version management](references/version-management.md).
 
 Honor Code Bounds and Plain English in standalone or coordinated use. Coordinate with Code Tester and Code Requests before retiring evidence, and hand footprint optimization to Code Compression. See [skill changelog](CHANGELOG.md).

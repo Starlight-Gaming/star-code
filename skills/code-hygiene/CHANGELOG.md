@@ -1,5 +1,7 @@
 # Code Hygiene changes
 
+- `0.2.0` — Integrated user-controlled `/update`, `/upgrade`, and `/versions` lifecycle stewardship (`references/version-management.md`) with verified release integrity, compatibility checks, and automatic rollback.
+
 ## 0.1.0-beta.3
 
 - Added git submodule vs worktree guard, native-tool-first isolation, provenance-checked removal, zero --force dirty-tree protection, typed discard confirmation and read-only commit drafting.

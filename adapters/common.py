@@ -56,6 +56,7 @@ def core_files(bundle, destination):
         "shared/workflow.py",
         "shared/authority.py",
         "shared/evidence.py",
+        "shared/releases.py",
         "shared/scope.schema.json",
         "shared/evidence.schema.json",
         "shared/handoff.schema.json",

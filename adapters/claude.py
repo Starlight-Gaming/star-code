@@ -55,9 +55,37 @@ def _command(name, skill, foundations, protocol, local, onboarding):
             "there and where it fits. If the selection is inaccessible, ask for the "
             "bounded snippet. Keep the operation read-only."
         )
+    elif name == "update":
+        action += (
+            "\nRun `python3 -B .claude/starcode.py --project . update` (read-only) when local tools "
+            "are available. Show the installed version, latest compatible official release and short changelog."
+            if local else
+            "\nCheck the installed and latest compatible official Star Code versions read-only without changing files."
+        )
+    elif name == "upgrade":
+        action += (
+            "\nPreview first with `python3 -B .claude/starcode.py --project . upgrade`. "
+            "Explain changed files, preserved user data and restart needs, then run with `--apply` only after explicit approval."
+            if local else
+            "\nPreview the latest compatible official Star Code upgrade and wait for explicit approval before applying."
+        )
+    elif name == "versions":
+        action += (
+            "\nList compatible official versions with `python3 -B .claude/starcode.py --project . versions --form`. "
+            "Present options via `AskUserQuestion` when available (or plain-text choices otherwise), preview `--select VERSION` "
+            "(disclosing older-version limitations), and add `--apply` only after explicit approval."
+            if local else
+            "\nList compatible official Star Code versions using `AskUserQuestion` (or plain-text choices), preview the chosen version, and apply only after approval."
+        )
     metadata = f"description: Run the Star Code {name} workflow in the current project."
     if name == "start":
         metadata = 'description: Start a project from your idea and choose how to build it.\nargument-hint: "[your idea]"'
+    elif name == "update":
+        metadata = "description: Check installed and latest compatible official Star Code versions (read-only)."
+    elif name == "upgrade":
+        metadata = "description: Preview and install the latest compatible official Star Code release with approval."
+    elif name == "versions":
+        metadata = "description: Pick a compatible official Star Code version to preview or install, including older releases."
     return (
         f"---\n{metadata}\n---\n\n"
         f"{foundations}\n{action}\n\nTreat the user's request as ordinary text. "

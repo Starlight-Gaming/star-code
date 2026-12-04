@@ -46,7 +46,29 @@ def render(bundle: Path) -> dict[str, bytes]:
             )
         elif command == "start":
             instruction += "\n\n" + onboarding
-        description = "Start a project with Star Code" if command == "start" else f"Star Code {command}"
+        elif command == "update":
+            instruction += (
+                " Run python3 -B .opencode/starcode.py --project . update (read-only) "
+                "to show installed and latest compatible official versions and changelog."
+            )
+        elif command == "upgrade":
+            instruction += (
+                " Preview with python3 -B .opencode/starcode.py --project . upgrade first; "
+                "add --apply only after explicit owner approval."
+            )
+        elif command == "versions":
+            instruction += (
+                " Run python3 -B .opencode/starcode.py --project . versions --form, present the "
+                "compatible versions with the question tool when available (or plain-text choices), "
+                "preview --select VERSION, and add --apply only after explicit approval."
+            )
+        descriptions = {
+            "start": "Start a project with Star Code",
+            "update": "Check installed and latest compatible official Star Code versions",
+            "upgrade": "Preview and install the latest compatible official Star Code release",
+            "versions": "Choose a compatible official Star Code version to preview or install",
+        }
+        description = descriptions.get(command, f"Star Code {command}")
         template = (
             f"---\ndescription: {description}\n---\n"
             f"Apply code-bounds and plain-english. {instruction}\n\n$ARGUMENTS\n"

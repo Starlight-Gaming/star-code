@@ -46,6 +46,10 @@ INLINE_SECRET = re.compile(
 )
 SHORTCUT_PATTERN = re.compile(r"(?:#|//|/\*)\s*(shortcut|ponytail)\s*:\s*(.+?)(?:\*/)?\s*$", re.I)
 SKIP_AUDIT_DIRS = frozenset({".git", ".star-code", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "target"})
+LEARN_SUFFIXES = frozenset({
+    ".py", ".js", ".ts", ".jsx", ".tsx", ".html", ".css", ".rs", ".go",
+    ".c", ".h", ".cpp", ".hpp", ".java", ".kt", ".swift", ".rb", ".sh", ".php", ".cs",
+})
 LANGUAGE_OPTIONS = {
     "web": (
         "JavaScript can build an interactive page that runs in a browser. It is a good first choice for a web interface.",
@@ -367,6 +371,179 @@ def explain(scope, args):
     output.write(prose.encode("utf-8") + b"\n")
 
 
+def _describe_snippet(snippet_text):
+    """Build grounded, beginner-friendly multiple-choice options from real source lines."""
+    if re.search(r"\b(?:print|console\.log|println!?|fmt\.Print|echo)\s*\(?", snippet_text):
+        correct = "Shows or prints a message or value as output"
+        others = [
+            "Deletes files from your project folder",
+            "Connects to a remote server to download updates",
+        ]
+        detail_note = "These lines format or display output when they run."
+    elif re.search(r"\b(?:for|while)\b", snippet_text):
+        correct = "Repeats a set of steps across items or while a condition holds"
+        others = [
+            "Stops the entire program immediately without doing work",
+            "Renames folders on your computer automatically",
+        ]
+        detail_note = "These lines use a loop to repeat an action step by step."
+    elif re.search(r"\b(?:if|else|switch|match)\b", snippet_text):
+        correct = "Checks a condition and chooses what to do next"
+        others = [
+            "Always runs every branch regardless of the input",
+            "Installs external packages from the internet",
+        ]
+        detail_note = "These lines branch based on a condition before taking action."
+    elif re.search(r"\b(?:def|function|fn|func)\b", snippet_text):
+        correct = "Defines a reusable step (function) your project can call later"
+        others = [
+            "Erases saved settings immediately when the file is opened",
+            "Replaces your project's configuration file automatically",
+        ]
+        detail_note = "These lines define a named function so other parts of the project can reuse it."
+    elif re.search(r"\breturn\b", snippet_text):
+        correct = "Computes a value and hands it back to the caller"
+        others = [
+            "Prints a warning and exits the whole program",
+            "Saves a copy of the project to a remote service",
+        ]
+        detail_note = "These lines compute a result and return it to whoever called them."
+    else:
+        correct = "Sets up data, structure or rules used by this part of the project"
+        others = [
+            "Deletes existing user files from the project",
+            "Automatically publishes changes to the internet",
+        ]
+        detail_note = "These lines declare values or structure that other parts of your project rely on."
+    import hashlib
+    slot = hashlib.sha256(snippet_text.encode("utf-8")).digest()[0] % 3
+    choices = list(others)
+    choices.insert(slot, correct)
+    return correct, [*choices, "Skip for now"], detail_note
+
+
+def _pick_learning_snippet(scope, file_arg=None, first=None, last=None):
+    if file_arg is not None:
+        path = safe_path(scope, file_arg)
+        if not path.is_file():
+            raise ValueError("Choose an existing regular source file in this scope.")
+        total = max(1, len(path.read_bytes().splitlines()))
+        start = first if first is not None else 1
+        end = last if last is not None else min(total, start + 11)
+        data = source_selection(scope, file_arg, start, end)
+        return Path(file_arg).as_posix(), start, end, data.decode("utf-8")
+
+    preferred, secondary = [], []
+    for folder, dirs, filenames in os.walk(scope):
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in SKIP_AUDIT_DIRS and not d.startswith(".") and not (Path(folder) / d).is_symlink()
+        )
+        for filename in sorted(filenames):
+            if filename.startswith("."):
+                continue
+            path = Path(folder) / filename
+            if path.is_symlink() or not path.is_file() or path.suffix.lower() not in LEARN_SUFFIXES:
+                continue
+            rel = path.relative_to(scope).as_posix()
+            bucket = secondary if ("test" in rel.lower() or "spec" in rel.lower()) else preferred
+            bucket.append((rel, path))
+
+    for rel, path in (*preferred, *secondary):
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        if not raw or len(raw) > 256 * 1024 or b"\x00" in raw:
+            continue
+        lines = raw.splitlines()
+        if not lines:
+            continue
+        start = 1
+        for idx, raw_line in enumerate(lines, 1):
+            stripped = raw_line.strip()
+            if stripped and not stripped.startswith((b"#", b"//", b"/*", b"<!--")):
+                start = idx
+                break
+        end = min(len(lines), start + 7)
+        try:
+            data = source_selection(scope, rel, start, end)
+        except ValueError:
+            continue
+        text = data.decode("utf-8")
+        if text.strip():
+            return rel, start, end, text
+    return None
+
+
+def learn_challenge(scope, file_arg=None, first=None, last=None, guess=None, skip=False):
+    picked = _pick_learning_snippet(scope, file_arg, first, last)
+    if picked is None:
+        return {
+            "mode": "read-only",
+            "optional": True,
+            "graded": False,
+            "available": False,
+            "status": "no-source",
+            "observed_execution": False,
+            "message": (
+                "No safe source file was found in this project yet. "
+                "Once you have a small code file, ask anytime—or skip for now."
+            ),
+        }
+    rel, start, end, snippet = picked
+    correct, options, detail_note = _describe_snippet(snippet)
+    payload = {
+        "mode": "read-only",
+        "optional": True,
+        "graded": False,
+        "available": True,
+        "file": rel,
+        "first": start,
+        "last": end,
+        "snippet": snippet,
+        "question": "What do you think this code does?",
+        "options": options,
+        "observed_execution": False,
+        "explanation_basis": "source-inspection-only",
+        "explanation": (
+            f"{detail_note} Nothing in your project was changed, and these lines were read without running them."
+        ),
+    }
+    if skip or (guess is not None and guess.strip().casefold() in {"skip", "stop", "skip for now", "4"}):
+        payload["status"] = "skipped"
+        payload["feedback"] = (
+            "No problem at all—skipped. You can ask anytime if you want to try one later, "
+            "or use /explain for a direct explanation."
+        )
+        return payload
+    if guess is not None:
+        cleaned = guess.strip()
+        if cleaned.isdigit() and 1 <= int(cleaned) <= len(options):
+            chosen = options[int(cleaned) - 1]
+        else:
+            chosen = cleaned
+        payload["chosen"] = chosen
+        payload["status"] = "answered"
+        matched = chosen.casefold() == correct.casefold()
+        payload["matched_expected"] = matched
+        if matched:
+            payload["feedback"] = "Nice eye! That matches what these lines do."
+        else:
+            payload["feedback"] = (
+                "Good guess—this snippet actually does something slightly different, "
+                "which is completely normal when reading unfamiliar code."
+            )
+        return payload
+    payload["status"] = "ready"
+    payload["host_instruction"] = (
+        "Show the snippet unchanged with its file and line range, ask the question with selectable choices "
+        "(including Skip for now), and after any answer or skip give a warm, ungraded plain-English explanation "
+        "grounded in the real code. Do not fabricate execution results or modify any file."
+    )
+    return payload
+
+
 def skill_body(identifier):
     path = BUNDLE / "skills" / identifier / "SKILL.md"
     text = path.read_text(encoding="utf-8")
@@ -412,6 +589,113 @@ def _workflow_run(scope, command, payload=None):
     sys.path.insert(0, str(BUNDLE))
     from shared.workflow import run
     return run(scope, command, payload)
+
+
+def _releases_mod():
+    if str(BUNDLE) not in sys.path:
+        sys.path.insert(0, str(BUNDLE))
+    from shared import releases
+    return releases
+
+
+def _print_release_result(command, result, as_json=False):
+    if as_json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+    status = result.get("status", "")
+    if command == "update":
+        if status in {"up-to-date", "update-available"}:
+            print(f"Installed: Star Code {result['installed_version']} ({result['adapter']})")
+            print(f"Latest compatible official release: {result['latest_version']}" + (f" ({result['latest_date']})" if result.get("latest_date") else ""))
+            print("Status:", "Up to date." if status == "up-to-date" else "Update available.")
+            if result.get("changelog"):
+                print("Changelog:")
+                for line in result["changelog"]:
+                    print("  - " + line)
+            print(result["next_step"])
+            return
+        print(result.get("message", f"Update check returned {status}."))
+        return
+    if command == "versions":
+        if status == "ok":
+            print(f"Installed: Star Code {result['installed_version']} ({result['adapter']})")
+            print("Compatible official versions:")
+            for idx, item in enumerate(result["compatible"], 1):
+                tags = []
+                if item["is_latest"]:
+                    tags.append("latest")
+                if item["is_installed"]:
+                    tags.append("installed")
+                elif item["direction"] == "downgrade":
+                    tags.append("older")
+                suffix = f" ({', '.join(tags)})" if tags else ""
+                print(f"  {idx}. {item['version']}{suffix}" + (f" · {item['date']}" if item.get("date") else ""))
+            if result.get("incompatible"):
+                print("Incompatible versions (held):")
+                for item in result["incompatible"]:
+                    print(f"  - {item['version']}: " + "; ".join(item["reasons"]))
+            print("Run `versions --select VERSION` to preview a version, or add `--apply` after approving the preview.")
+            return
+        print(result.get("message", f"Version listing returned {status}."))
+        return
+    # upgrade or versions --select
+    print(result.get("message", f"Version change returned {status}."))
+    if status in {"approval-required", "upgraded", "downgraded"}:
+        print(f"Transition: {result['installed_version']} -> {result['target_version']} ({result['adapter']})")
+        print(f"Files: +{len(result.get('added', []))} added, ~{len(result.get('updated', []))} updated, -{len(result.get('removed', []))} removed")
+        if result.get("changelog"):
+            print("Changes:")
+            for line in result["changelog"]:
+                print("  - " + line)
+        if result.get("known_limitations"):
+            print("Known limitations:")
+            for line in result["known_limitations"]:
+                print("  - " + line)
+        print("Preserved:", ", ".join(result.get("preserves", [])))
+        if status == "approval-required":
+            print("Next step: Re-run with --apply after explicit approval, or --cancel to abort.")
+    elif result.get("reasons"):
+        for reason in result["reasons"]:
+            print("  - " + reason)
+
+
+def run_release_cli(project, command, args):
+    rel = _releases_mod()
+    catalog = getattr(args, "catalog", None)
+    adapter = getattr(args, "adapter", None)
+    as_json = bool(getattr(args, "json", False) or getattr(args, "form", False))
+    if command == "update":
+        result = rel.check_update(project, adapter=adapter, catalog=catalog)
+        _print_release_result("update", result, as_json=as_json)
+        return 0 if result["status"] in {"up-to-date", "update-available"} else 1
+    if command == "upgrade":
+        result = rel.change_version(
+            project,
+            None,
+            adapter=adapter,
+            catalog=catalog,
+            approve=bool(args.apply),
+            cancel=bool(args.cancel),
+            merge_instructions=bool(args.merge_instructions),
+        )
+        _print_release_result("upgrade", result, as_json=as_json)
+        return 0 if result["status"] in {"approval-required", "already-current", "canceled", "upgraded", "downgraded"} else 1
+    # versions
+    if getattr(args, "select", None) or getattr(args, "cancel", False):
+        result = rel.change_version(
+            project,
+            getattr(args, "select", None),
+            adapter=adapter,
+            catalog=catalog,
+            approve=bool(args.apply),
+            cancel=bool(args.cancel),
+            merge_instructions=bool(args.merge_instructions),
+        )
+        _print_release_result("upgrade", result, as_json=as_json)
+        return 0 if result["status"] in {"approval-required", "already-current", "canceled", "upgraded", "downgraded"} else 1
+    result = rel.list_versions(project, adapter=adapter, catalog=catalog)
+    _print_release_result("versions", result, as_json=as_json)
+    return 0 if result["status"] == "ok" else 1
 
 
 def run_workflow_cli(scope, args):
@@ -852,6 +1136,26 @@ def parser_for(registry):
             child.add_argument("first", type=int, help="first line (inclusive)")
             child.add_argument("last", type=int, help="last line (inclusive)")
             child.add_argument("--explanation", help="grounded explanation already written by the host")
+        elif command == "update":
+            child.add_argument("--adapter", help="select a specific installed adapter when more than one is present")
+            child.add_argument("--catalog", help="optional local verified release catalog file for offline or fixture checks")
+            child.add_argument("--json", action="store_true", help="output machine-readable JSON")
+        elif command == "upgrade":
+            child.add_argument("--adapter", help="select a specific installed adapter when more than one is present")
+            child.add_argument("--catalog", help="optional local verified release catalog file for offline or fixture checks")
+            child.add_argument("--apply", action="store_true", help="apply the previewed official upgrade after explicit approval")
+            child.add_argument("--cancel", action="store_true", help="cancel without changing any files")
+            child.add_argument("--merge-instructions", action="store_true", help="merge into an existing AGENTS.md using Star Code delimiters")
+            child.add_argument("--json", action="store_true", help="output machine-readable JSON")
+        elif command == "versions":
+            child.add_argument("--adapter", help="select a specific installed adapter when more than one is present")
+            child.add_argument("--catalog", help="optional local verified release catalog file for offline or fixture checks")
+            child.add_argument("--form", action="store_true", help="return structured JSON with selectable version picker options")
+            child.add_argument("--select", help="choose a specific official version to preview or install")
+            child.add_argument("--apply", action="store_true", help="apply the selected version after explicit approval")
+            child.add_argument("--cancel", action="store_true", help="cancel without changing any files")
+            child.add_argument("--merge-instructions", action="store_true", help="merge into an existing AGENTS.md using Star Code delimiters")
+            child.add_argument("--json", action="store_true", help="output machine-readable JSON")
         elif command not in {"profile", "status"}:
             child.add_argument("request", nargs="?")
             if command == "ask":
@@ -860,6 +1164,13 @@ def parser_for(registry):
     _add_workflow_parser(sub)
     p_audit = sub.add_parser("audit", help="read-only project instruction footprint and shortcut-debt checks")
     p_audit.add_argument("target", choices=("instructions", "shortcuts"))
+    p_learn = sub.add_parser("learn", help="optional read-only guessing game on a safe snippet from this project")
+    p_learn.add_argument("file", nargs="?", help="optional relative source file inside the approved scope")
+    p_learn.add_argument("--first", type=int, help="first line (inclusive)")
+    p_learn.add_argument("--last", type=int, help="last line (inclusive)")
+    p_learn.add_argument("--form", action="store_true", help="return structured JSON for native selectable controls")
+    p_learn.add_argument("--guess", help="optional answer choice (text or option number 1-4)")
+    p_learn.add_argument("--skip", action="store_true", help="skip the challenge cleanly without pressure")
     return parser
 
 
@@ -880,6 +1191,23 @@ def main(argv=None):
     elif command == "audit":
         result = audit_instructions(scope) if args.target == "instructions" else audit_shortcuts(scope)
         print(json.dumps(result, indent=2, ensure_ascii=False))
+    elif command == "learn":
+        result = learn_challenge(scope, args.file, args.first, args.last, guess=args.guess, skip=args.skip)
+        if args.form:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        elif not result["available"]:
+            print(result["message"])
+        else:
+            print(f"Optional code reading game (read-only, ungraded) · {result['file']}:{result['first']}-{result['last']}")
+            print(result["snippet"].rstrip("\n"))
+            if result["status"] == "ready":
+                print("\n" + result["question"])
+                for idx, option in enumerate(result["options"], 1):
+                    print(f"  {idx}. {option}")
+            else:
+                print("\n" + result["feedback"])
+                if result["status"] == "answered":
+                    print(result["explanation"])
     elif (command == "ask" and not declines_onboarding(args.request)
           and (getattr(args, "intent", None) == "new-project"
                or (getattr(args, "intent", None) != "ongoing" and introduces_project(args.request)))):
@@ -888,6 +1216,8 @@ def main(argv=None):
             route(scope, command, registry, args, profile)
     elif command == "explain":
         explain(scope, args)
+    elif command in {"update", "upgrade", "versions"}:
+        return run_release_cli(project, command, args)
     elif command == "status":
         if not safe_path(scope, ".star-code/workflow.sqlite3").exists():
             print("This project has no recorded workflow yet. No checks or changes are recorded.")

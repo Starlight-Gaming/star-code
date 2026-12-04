@@ -12,13 +12,32 @@ import stat
 import sys
 import unicodedata
 from contextlib import contextmanager
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 
 sys.dont_write_bytecode = True
 BUNDLE = Path(__file__).resolve().parent
 MERGEABLE = frozenset({"AGENTS.md"})
 MERGE_START = b"<!-- star-code:start -->\n"
 MERGE_END = b"\n<!-- star-code:end -->\n"
+RESERVED_WINDOWS = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
+
+
+def _files_version(files):
+    for name in sorted(files):
+        if name == "shared/commands.json" or name.endswith("/shared/commands.json"):
+            try:
+                version = json.loads(files[name]).get("version")
+                if version:
+                    return version
+            except (ValueError, TypeError):
+                pass
+    commands_path = BUNDLE / "shared/commands.json"
+    if commands_path.is_file():
+        try:
+            return json.loads(commands_path.read_bytes()).get("version")
+        except (OSError, ValueError):
+            return None
+    return None
 
 
 class InstallError(ValueError):
@@ -39,7 +58,7 @@ def checked_relative(name):
     parts = name.split("/")
     if any(part in ("", ".", "..") or part.rstrip(" .") != part
            or any(ord(char) < 32 or char in '<>:"|?*\\' for char in part)
-           or PureWindowsPath(part).is_reserved() or name_key(part) == ".git"
+           or RESERVED_WINDOWS.match(part) or name_key(part) == ".git"
            or name_key(part).startswith(".star-code-install-") for part in parts):
         raise InstallError(f"Unsafe installation path: {name!r}")
     return PurePosixPath(name)
@@ -260,6 +279,9 @@ def prepare_record(project, adapter, files, hashes, directories, merge_instructi
         "files": owned_hashes,
         "directories": sorted(name for name in directories if not (project / name).exists()),
     }
+    version = _files_version(files)
+    if version:
+        record["version"] = version
     if merged_records:
         record["merged_files"] = merged_records
     return record
@@ -487,6 +509,9 @@ def upgrade_files(project, adapter, receipt, old_record, files, hashes, director
         "files": new_owned,
         "directories": sorted(created_dirs),
     }
+    version = _files_version(files)
+    if version:
+        new_record["version"] = version
     if new_merged:
         new_record["merged_files"] = new_merged
     signed = dict(new_record, integrity=digest(encode_record(new_record)))

@@ -48,6 +48,22 @@ def render(bundle: Path) -> dict[str, bytes]:
             route = f"Read and follow `{PLUGIN}/skills/{owner}/SKILL.md`."
         if command == "start":
             route += " Use the first-project instructions in the startup rule to collect missing choices."
+        elif command == "update":
+            route += (
+                f" Run `python3 -B {PLUGIN}/starcode.py --project . update` (read-only) "
+                "to show installed and latest compatible official versions and changelog."
+            )
+        elif command == "upgrade":
+            route += (
+                f" Run `python3 -B {PLUGIN}/starcode.py --project . upgrade` to preview first; "
+                "re-run with `--apply` only after explicit owner approval."
+            )
+        elif command == "versions":
+            route += (
+                f" Run `python3 -B {PLUGIN}/starcode.py --project . versions --form`, present choices "
+                "via `ask_question` (or plain-text options if unavailable), preview `--select VERSION`, "
+                "and add `--apply` only after explicit owner approval."
+            )
         routes.append(f"- `{command}` — {route}")
     dispatcher = (
         "---\nname: star-code\n"

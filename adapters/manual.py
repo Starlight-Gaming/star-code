@@ -68,6 +68,17 @@ From the original bundle, run `python3 -B install.py uninstall manual PROJECT`, 
 `PROJECT` with the project directory you used for installation. Remove only the Star Code
 paragraphs you personally added to your host's project instructions. Your project work
 and its saved profile are separate from the installed resource files.
+
+## Check for updates or switch versions
+
+Check the installed and latest compatible official version without changing files:
+
+```sh
+python3 -B star-code/starcode.py --project . update
+```
+
+Preview an upgrade (`upgrade`) or choose a compatible official version (`versions --select VERSION`),
+then re-run with `--apply` only after approving the preview. Nothing auto-updates silently.
 """
     files["star-code/START.md"] = guide.encode("utf-8")
     return files
