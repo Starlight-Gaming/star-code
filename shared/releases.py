@@ -618,7 +618,7 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
         "known_limitations": latest.get("known_limitations", []),
         "capabilities": inst["capabilities"],
         "next_step": (
-            "You already have the latest compatible official release."
+            "No newer compatible official release is listed."
             if up_to_date
             else f"Run /upgrade (or starcode.py --project . upgrade --adapter {inst['adapter']}) to preview changes before installing."
         ),
@@ -857,7 +857,22 @@ def change_version(
         }
 
     chosen_v = entry["version"]
-    if installed_v != "unknown" and parse_version(chosen_v) == parse_version(installed_v):
+    installed_key = None if installed_v == "unknown" else parse_version(installed_v)
+    chosen_key = parse_version(chosen_v)
+    is_older = installed_key is not None and chosen_key < installed_key
+    if target_version is None and is_older:
+        return {
+            "status": "no-newer-release",
+            "changed": False,
+            "adapter": adapter_name,
+            "installed_version": installed_v,
+            "latest_version": chosen_v,
+            "message": (
+                f"No compatible release is newer than installed Star Code {installed_v}. "
+                "No changes were made. Use versions --select VERSION to choose an older release."
+            ),
+        }
+    if chosen_key == installed_key:
         return {
             "status": "already-current",
             "changed": False,
@@ -867,11 +882,7 @@ def change_version(
             "message": f"This project already uses Star Code {installed_v}. No changes were made.",
         }
 
-    direction = (
-        "downgrade"
-        if (installed_v != "unknown" and parse_version(chosen_v) < parse_version(installed_v))
-        else "upgrade"
-    )
+    direction = "downgrade" if is_older else "upgrade"
 
     try:
         archive_bytes = _fetch_official_bytes(entry["url"], MAX_ARCHIVE_BYTES, catalog_dir=catalog_dir)
@@ -916,6 +927,9 @@ def change_version(
         receipt_path = project / f".star-code-install-{adapter_name}.json"
         with _project_lock(project):
             try:
+                current, _, _ = _select_installation(project, adapter)
+                if current != inst:
+                    raise ReleaseError("The Star Code installation changed while preparing this version change. Preview it again.")
                 old_record = load_receipt(receipt_path, adapter_name)
                 hashes, directories = _inspect_plan(project, target_files)
                 _check_other_owners(project, adapter_name, hashes, directories)
