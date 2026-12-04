@@ -17,6 +17,7 @@ def render(bundle: Path) -> dict[str, bytes]:
         "name": "star-code",
         "displayName": "Star Code",
         "version": registry["version"],
+        "license": "MIT",
         "description": "Plan, build, explain, and verify software within the scope you choose.",
         "suggestedPrompts": [
             "Start a project",

@@ -78,7 +78,7 @@ def archive_bytes(members):
     return out.getvalue()
 
 
-def verify(data, members, deny=()):
+def verify(data, members, deny=(), strict_repro=False):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if archive.namelist() != sorted(members) or archive.comment:
             raise ValueError("Package membership, order or metadata differs")
@@ -89,7 +89,7 @@ def verify(data, members, deny=()):
             if info.date_time != STAMP or info.comment or info.extra or info.external_attr != (stat.S_IFREG | 0o644) << 16:
                 raise ValueError(f"Unexpected ZIP metadata: {info.filename}")
             inspect_text(info.filename, actual, deny)
-    if data != archive_bytes(members):
+    if strict_repro and data != archive_bytes(members):
         raise ValueError("Archive differs from the reproducible build on this runtime")
 
 
@@ -97,6 +97,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["build", "verify"])
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--strict-repro", action="store_true",
+                        help="Also require exact compressed archive bytes to match this runtime's zlib output.")
     parser.add_argument("--private-terms-stdin", action="store_true",
                         help="Read additional private strings to reject, one per line. Matches are never echoed.")
     args = parser.parse_args(argv)
@@ -104,7 +106,7 @@ def main(argv=None):
     members = source(ROOT, deny)
     if args.operation == "build":
         data = archive_bytes(members)
-        verify(data, members, deny)
+        verify(data, members, deny, strict_repro=True)
         if args.archive.exists() or args.archive.is_symlink():
             raise ValueError("Destination already exists. Verify it or choose a fresh filename.")
         with tempfile.NamedTemporaryFile(dir=args.archive.parent, delete=False) as output:
@@ -118,8 +120,9 @@ def main(argv=None):
                 staged.unlink(missing_ok=True)
     else:
         data = args.archive.read_bytes()
-        verify(data, members, deny)
-    print(f"{len(members)} members, {len(data)} bytes, SHA-256 {digest(data)}")
+        verify(data, members, deny, strict_repro=args.strict_repro)
+    manifest_digest = digest(members[CHECKSUMS])
+    print(f"{len(members)} members, {len(data)} bytes, content SHA-256 {manifest_digest}, archive SHA-256 {digest(data)}")
 
 
 if __name__ == "__main__":

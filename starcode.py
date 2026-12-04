@@ -24,11 +24,28 @@ MANIFESTS = {
     "Cargo.toml": "Rust",
     "go.mod": "Go",
     "pyproject.toml": "Python",
+    "requirements.txt": "Python",
+    "setup.py": "Python",
     "Package.swift": "Swift",
     "tsconfig.json": "TypeScript",
     "package.json": "JavaScript tooling",
     "build.gradle.kts": "a build configured with Kotlin",
+    "build.gradle": "a Gradle build",
+    "pom.xml": "Java (Maven)",
+    "CMakeLists.txt": "C/C++ (CMake)",
+    "meson.build": "C/C++ (Meson)",
+    "Makefile": "a Make-based build",
+    "Gemfile": "Ruby",
+    "composer.json": "PHP",
 }
+PRIVATE_FILENAMES = frozenset({".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"})
+PRIVATE_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".kdbx"})
+INLINE_SECRET = re.compile(
+    rb"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}"
+    rb"|sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{15,})\b"
+)
+SHORTCUT_PATTERN = re.compile(r"(?:#|//|/\*)\s*(shortcut|ponytail)\s*:\s*(.+?)(?:\*/)?\s*$", re.I)
+SKIP_AUDIT_DIRS = frozenset({".git", ".star-code", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "target"})
 LANGUAGE_OPTIONS = {
     "web": (
         "JavaScript can build an interactive page that runs in a browser. It is a good first choice for a web interface.",
@@ -121,8 +138,21 @@ def profile_snapshot(project, changes=None, inferred=None):
 
 
 def existing_stack(root):
-    return [description for filename, description in MANIFESTS.items()
-            if not (root / filename).is_symlink() and (root / filename).is_file()]
+    found = []
+    for filename, description in MANIFESTS.items():
+        candidate = root / filename
+        if not candidate.is_symlink() and candidate.is_file() and description not in found:
+            found.append(description)
+    try:
+        entries = sorted(root.iterdir(), key=lambda p: p.name)
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not entry.is_symlink() and entry.is_file() and entry.suffix.lower() in {".csproj", ".sln"}:
+            if "C# (.NET)" not in found:
+                found.append("C# (.NET)")
+            break
+    return found
 
 
 def supplied_answers(args):
@@ -165,7 +195,7 @@ def declines_onboarding(request):
         r"\b(?:skip|omit|bypass|without|no) (?:the )?(?:onboarding|setup questions|intro(?:ductory)? questions)\b"
         r"|\b(?:don['’]t|do not) (?:start onboarding|ask (?:me )?(?:the |any )?(?:setup |onboarding )?questions)\b",
         request, re.I))
-    
+
 
 def infer_choices(goal):
     choices = {}
@@ -284,8 +314,12 @@ def source_selection(scope, name, first, last):
     if first < 1 or last < first:
         raise ValueError("Choose a range starting at line 1 or later, with the last line at or after the first.")
     path = safe_path(scope, name)
-    if path.name == ".env" or (path.name.startswith(".env.") and path.suffix not in {".example", ".sample", ".template"}):
-        raise ValueError("This file may contain private configuration. Select source code that is safe to display.")
+    lowered = path.name.lower()
+    if (lowered == ".env"
+            or (lowered.startswith(".env.") and path.suffix.lower() not in {".example", ".sample", ".template"})
+            or lowered in PRIVATE_FILENAMES
+            or path.suffix.lower() in PRIVATE_SUFFIXES):
+        raise ValueError("This file may contain private configuration or credentials. Select source code that is safe to display.")
     if not path.is_file():
         raise ValueError("Choose an existing regular source file in this scope.")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -301,6 +335,8 @@ def source_selection(scope, name, first, last):
             if number >= first:
                 if in_key:
                     raise ValueError("This selection includes private key material. Select a different source range.")
+                if INLINE_SECRET.search(line):
+                    raise ValueError("This selection appears to include an API token or credential. Select a safe smaller range.")
                 selected.append(line)
             if number == last:
                 break
@@ -372,6 +408,425 @@ def route(project, command, registry, args, profile=None):
         print("\nApply these two foundations to the request. Read the relevant specialist skill when its work is needed.")
 
 
+def _workflow_run(scope, command, payload=None):
+    sys.path.insert(0, str(BUNDLE))
+    from shared.workflow import run
+    return run(scope, command, payload)
+
+
+def run_workflow_cli(scope, args):
+    action = args.wf_action
+    if action in {"status", "morning"}:
+        result = _workflow_run(scope, action)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if action == "init":
+        payload = {
+            "run_id": args.run_id,
+            "target": args.target,
+            "revision": args.revision,
+            "source_owner": args.source_owner,
+        }
+        print(json.dumps(_workflow_run(scope, "init", payload), indent=2, ensure_ascii=False))
+        return 0
+    if action == "handoff":
+        payload = {"skill": args.skill, "next_owner": args.next_owner}
+        print(json.dumps(_workflow_run(scope, "handoff", payload), indent=2, ensure_ascii=False))
+        return 0
+    snap = _workflow_run(scope, "status")
+    seq = snap["sequence"]
+    rev = args.rev or snap["revision"]
+    gen = args.generation if getattr(args, "generation", None) is not None else (
+        snap["approval"]["generation"] if snap["approval"] else 0
+    )
+    if action == "admit":
+        payload = {
+            "run_id": snap["run_id"],
+            "target": snap["target"],
+            "revision": rev,
+            "generation": gen,
+            "instruction": args.instruction,
+            "task": args.task,
+            "owner": args.owner,
+            "action": args.op,
+            "path": args.path,
+            "controls": args.controls,
+            "contained": args.contained,
+            "unattended": args.unattended,
+            "supervised": args.supervised,
+            "sensitive": args.sensitive,
+            "satisfied": args.satisfied or [],
+        }
+        result = _workflow_run(scope, "admit", payload)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 3 if result["decision"] == "held" else 0
+    if action == "grant":
+        payload = {
+            "kind": "grant",
+            "expected_sequence": seq,
+            "target": snap["target"],
+            "revision": rev,
+            "generation": gen,
+            "source": "owner",
+            "decision": args.decision,
+            "instruction": args.instruction,
+            "tasks": args.task,
+            "roots": args.root,
+            "actions": args.op,
+            "exclude": args.exclude or [],
+            "conditions": args.condition or [],
+            "sensitive": args.sensitive or [],
+            "unattended": args.unattended,
+        }
+        if args.until is not None:
+            payload["until"] = args.until
+    elif action == "task":
+        payload = {
+            "kind": "task",
+            "expected_sequence": seq,
+            "generation": gen,
+            "id": args.id,
+            "owner": args.owner,
+            "roots": args.root,
+            "actions": args.op,
+            "depends": args.depends or [],
+        }
+    elif action == "finish":
+        payload = {
+            "kind": "finish",
+            "expected_sequence": seq,
+            "generation": gen,
+            "revision": rev,
+            "task": args.task,
+            "owner": args.owner,
+        }
+    elif action in {"pause", "resume", "revoke"}:
+        payload = {
+            "kind": action,
+            "expected_sequence": seq,
+            "generation": gen,
+            "source": "owner",
+            "decision": args.decision,
+        }
+        if args.task:
+            payload["task"] = args.task
+    elif action == "criterion":
+        payload = {
+            "kind": "criterion",
+            "expected_sequence": seq,
+            "revision": rev,
+            "id": args.id,
+            "expectation": args.expectation,
+            "method": args.method,
+            "owner": args.owner,
+            "paths": args.path or [],
+        }
+    elif action == "check":
+        payload = {
+            "kind": "check",
+            "expected_sequence": seq,
+            "revision": rev,
+            "id": args.id,
+            "criterion": args.criterion,
+            "source": args.source,
+            "outcome": args.outcome,
+            "observer": args.observer,
+            "procedure": args.procedure,
+            "observation": args.observation,
+            "limits": args.limit or [],
+        }
+        if args.exit_code is not None:
+            payload["exit_code"] = args.exit_code
+        if args.artifact:
+            payload["artifact"] = args.artifact
+        if args.resolves:
+            payload["resolves"] = args.resolves
+    elif action == "finding":
+        payload = {
+            "kind": "finding",
+            "expected_sequence": seq,
+            "revision": rev,
+            "cause": args.cause,
+            "report": args.report,
+            "owner": args.owner,
+            "expected": args.expected,
+            "observed": args.observed,
+            "impact": args.impact,
+            "severity": args.severity,
+            "confidence": args.confidence,
+            "paths": args.path,
+            "criterion": args.criterion,
+            "source": args.source,
+            "observer": args.observer,
+        }
+        if args.artifact:
+            payload["artifact"] = args.artifact
+    elif action == "disposition":
+        payload = {
+            "kind": "disposition",
+            "expected_sequence": seq,
+            "revision": rev,
+            "cause": args.cause,
+            "status": args.status,
+            "reason": args.reason,
+            "reviewer": args.reviewer,
+        }
+        if args.check:
+            payload["check"] = args.check
+    elif action == "revision":
+        payload = {
+            "kind": "revision",
+            "expected_sequence": seq,
+            "revision": rev,
+            "next_revision": args.next_revision,
+            "source_owner": args.source_owner,
+            "changed_paths": args.changed_path or [],
+        }
+        if args.complete_changes:
+            payload["complete_changes"] = True
+    elif action == "signoff":
+        reviewed = args.reviewed or sorted(snap["requirements"].keys())
+        payload = {
+            "kind": "signoff",
+            "expected_sequence": seq,
+            "revision": rev,
+            "reviewer": args.reviewer,
+            "reviewed": reviewed,
+            "statement": args.statement,
+        }
+    else:
+        raise ValueError(f"Unknown workflow action: {action}")
+    print(json.dumps(_workflow_run(scope, "apply", payload), indent=2, ensure_ascii=False))
+    return 0
+
+
+def audit_instructions(scope):
+    """Read-only footprint and conflict check over project instruction files."""
+    candidates = [
+        "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".opencode/AGENTS.md",
+    ]
+    found = []
+    for rel in candidates:
+        path = safe_path(scope, rel)
+        if not path.is_symlink() and path.is_file():
+            found.append(path)
+    for pattern in (".claude/rules/*.md", ".agents/plugins/*/rules/*.md"):
+        for match in sorted(scope.glob(pattern)):
+            rel = match.relative_to(scope).as_posix()
+            checked = safe_path(scope, rel)
+            if checked.is_file() and checked not in found:
+                found.append(checked)
+    files = []
+    seen_paragraphs = {}
+    duplicates = []
+    broken_links = []
+    total_bytes = 0
+    for path in found:
+        rel = path.relative_to(scope).as_posix()
+        data = path.read_bytes()
+        text = data.decode("utf-8", errors="replace")
+        total_bytes += len(data)
+        files.append({"path": rel, "bytes": len(data), "lines": text.count("\n") + (1 if text else 0)})
+        for block in re.split(r"\n\s*\n", text):
+            cleaned = " ".join(block.split())
+            if len(cleaned) >= 80:
+                prior = seen_paragraphs.get(cleaned)
+                if prior is not None and prior != rel:
+                    duplicates.append({"first": prior, "duplicate": rel, "excerpt": cleaned[:100]})
+                else:
+                    seen_paragraphs[cleaned] = rel
+        for link in re.findall(r"\]\(([^)#\s]+)\)", text):
+            if "://" in link or link.startswith(("mailto:", "#")):
+                continue
+            try:
+                rel_base = Path(rel).parent
+                rel_target = Path(link) if link.startswith(".") else (rel_base / link)
+                checked_target = safe_path(scope, rel_target.as_posix())
+                if not checked_target.exists():
+                    broken_links.append({"file": rel, "reference": link})
+            except ValueError:
+                broken_links.append({"file": rel, "reference": link})
+    return {
+        "mode": "read-only",
+        "files": files,
+        "total_bytes": total_bytes,
+        "competing_files": len(files) > 1,
+        "duplicate_paragraphs": duplicates,
+        "broken_references": broken_links,
+    }
+
+
+def audit_shortcuts(scope):
+    """Read-only inventory of inline shortcut: debt markers inside the approved scope."""
+    entries = []
+    no_trigger = 0
+    for folder, dirs, filenames in os.walk(scope):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_AUDIT_DIRS and not (Path(folder) / d).is_symlink())
+        for filename in sorted(filenames):
+            path = Path(folder) / filename
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                continue
+            if len(raw) > 512 * 1024 or b"\x00" in raw:
+                continue
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            rel = path.relative_to(scope).as_posix()
+            for lineno, line in enumerate(text.splitlines(), 1):
+                match = SHORTCUT_PATTERN.search(line)
+                if not match:
+                    continue
+                body = match.group(2).strip()
+                parts = [p.strip() for p in body.split(",", 1)]
+                has_trigger = len(parts) == 2 and bool(parts[1])
+                if not has_trigger:
+                    no_trigger += 1
+                entries.append({
+                    "file": rel,
+                    "line": lineno,
+                    "marker": match.group(1).lower(),
+                    "limit": parts[0],
+                    "upgrade_trigger": parts[1] if has_trigger else None,
+                    "status": "ok" if has_trigger else "no-trigger",
+                })
+    return {
+        "mode": "read-only",
+        "count": len(entries),
+        "no_trigger": no_trigger,
+        "entries": entries,
+    }
+
+
+def _add_workflow_parser(sub):
+    wf = sub.add_parser("workflow", help="ergonomic wrapper over shared/workflow.py with auto-sequence handling")
+    wsub = wf.add_subparsers(dest="wf_action", required=True)
+    wsub.add_parser("status")
+    wsub.add_parser("morning")
+    p_init = wsub.add_parser("init")
+    p_init.add_argument("--run-id", required=True)
+    p_init.add_argument("--target", required=True)
+    p_init.add_argument("--revision", required=True)
+    p_init.add_argument("--source-owner", required=True)
+    p_hand = wsub.add_parser("handoff")
+    p_hand.add_argument("--skill", required=True)
+    p_hand.add_argument("--next-owner", required=True)
+
+    p_grant = wsub.add_parser("grant")
+    p_grant.add_argument("--decision", required=True)
+    p_grant.add_argument("--instruction", required=True)
+    p_grant.add_argument("--task", action="append", required=True)
+    p_grant.add_argument("--root", action="append", required=True)
+    p_grant.add_argument("--action", dest="op", action="append", required=True)
+    p_grant.add_argument("--exclude", action="append")
+    p_grant.add_argument("--condition", action="append")
+    p_grant.add_argument("--sensitive", action="append")
+    p_grant.add_argument("--unattended", action="store_true")
+    p_grant.add_argument("--until")
+    p_grant.add_argument("--rev")
+    p_grant.add_argument("--generation", type=int)
+
+    p_task = wsub.add_parser("task")
+    p_task.add_argument("--id", required=True)
+    p_task.add_argument("--owner", required=True)
+    p_task.add_argument("--root", action="append", required=True)
+    p_task.add_argument("--action", dest="op", action="append", required=True)
+    p_task.add_argument("--depends", action="append")
+    p_task.add_argument("--rev")
+    p_task.add_argument("--generation", type=int)
+
+    p_admit = wsub.add_parser("admit")
+    p_admit.add_argument("--instruction", required=True)
+    p_admit.add_argument("--task", required=True)
+    p_admit.add_argument("--owner", required=True)
+    p_admit.add_argument("--action", dest="op", required=True)
+    p_admit.add_argument("--path", required=True)
+    p_admit.add_argument("--controls", action="store_true")
+    p_admit.add_argument("--contained", action="store_true")
+    p_admit.add_argument("--unattended", action="store_true")
+    p_admit.add_argument("--supervised", action="store_true")
+    p_admit.add_argument("--sensitive", action="store_true")
+    p_admit.add_argument("--satisfied", action="append")
+    p_admit.add_argument("--rev")
+    p_admit.add_argument("--generation", type=int)
+
+    p_fin = wsub.add_parser("finish")
+    p_fin.add_argument("--task", required=True)
+    p_fin.add_argument("--owner", required=True)
+    p_fin.add_argument("--rev")
+    p_fin.add_argument("--generation", type=int)
+
+    for name in ("pause", "resume", "revoke"):
+        pt = wsub.add_parser(name)
+        pt.add_argument("--decision", required=True)
+        pt.add_argument("--task")
+        pt.add_argument("--rev")
+        pt.add_argument("--generation", type=int)
+
+    p_crit = wsub.add_parser("criterion")
+    p_crit.add_argument("--id", required=True)
+    p_crit.add_argument("--expectation", required=True)
+    p_crit.add_argument("--method", choices=("executed", "static"), required=True)
+    p_crit.add_argument("--owner", required=True)
+    p_crit.add_argument("--path", action="append")
+    p_crit.add_argument("--rev")
+
+    p_chk = wsub.add_parser("check")
+    p_chk.add_argument("--id", required=True)
+    p_chk.add_argument("--criterion", required=True)
+    p_chk.add_argument("--source", choices=("executed", "static", "reported"), required=True)
+    p_chk.add_argument("--outcome", choices=("passed", "failed", "skipped", "expected-failure", "blocked"), required=True)
+    p_chk.add_argument("--observer", required=True)
+    p_chk.add_argument("--procedure", required=True)
+    p_chk.add_argument("--observation", required=True)
+    p_chk.add_argument("--limit", action="append")
+    p_chk.add_argument("--exit-code", type=int)
+    p_chk.add_argument("--artifact")
+    p_chk.add_argument("--resolves", action="append")
+    p_chk.add_argument("--rev")
+
+    p_find = wsub.add_parser("finding")
+    p_find.add_argument("--cause", required=True)
+    p_find.add_argument("--report", required=True)
+    p_find.add_argument("--owner", required=True)
+    p_find.add_argument("--expected", required=True)
+    p_find.add_argument("--observed", required=True)
+    p_find.add_argument("--impact", required=True)
+    p_find.add_argument("--severity", choices=("low", "moderate", "high", "critical"), required=True)
+    p_find.add_argument("--confidence", choices=("low", "medium", "high"), required=True)
+    p_find.add_argument("--path", action="append", required=True)
+    p_find.add_argument("--criterion", required=True)
+    p_find.add_argument("--source", choices=("executed", "static", "reported"), required=True)
+    p_find.add_argument("--observer", required=True)
+    p_find.add_argument("--artifact")
+    p_find.add_argument("--rev")
+
+    p_disp = wsub.add_parser("disposition")
+    p_disp.add_argument("--cause", required=True)
+    p_disp.add_argument("--status", choices=("open", "accepted", "deferred", "rejected", "blocked", "fixed-pending-verification", "verified"), required=True)
+    p_disp.add_argument("--reason", required=True)
+    p_disp.add_argument("--reviewer", required=True)
+    p_disp.add_argument("--check")
+    p_disp.add_argument("--rev")
+
+    p_rev = wsub.add_parser("revision")
+    p_rev.add_argument("--next-revision", required=True)
+    p_rev.add_argument("--source-owner", required=True)
+    p_rev.add_argument("--changed-path", action="append")
+    p_rev.add_argument("--complete-changes", action="store_true")
+    p_rev.add_argument("--rev")
+
+    p_sign = wsub.add_parser("signoff")
+    p_sign.add_argument("--reviewer", required=True)
+    p_sign.add_argument("--statement", required=True)
+    p_sign.add_argument("--reviewed", action="append")
+    p_sign.add_argument("--rev")
+
+
 def parser_for(registry):
     parser = argparse.ArgumentParser(description="Use Star Code with the project you selected.")
     parser.add_argument("--project", default=".", help="existing project directory (default: current directory)")
@@ -402,6 +857,9 @@ def parser_for(registry):
             if command == "ask":
                 child.add_argument("--intent", choices=("new-project", "ongoing"),
                                    help="use the host's interpretation of the person's request")
+    _add_workflow_parser(sub)
+    p_audit = sub.add_parser("audit", help="read-only project instruction footprint and shortcut-debt checks")
+    p_audit.add_argument("target", choices=("instructions", "shortcuts"))
     return parser
 
 
@@ -417,6 +875,11 @@ def main(argv=None):
         onboarding(scope, supplied_answers(args), save=args.save, form=args.form)
     elif command == "profile":
         print(json.dumps(profile_snapshot(scope), ensure_ascii=False, sort_keys=True))
+    elif command == "workflow":
+        return run_workflow_cli(scope, args)
+    elif command == "audit":
+        result = audit_instructions(scope) if args.target == "instructions" else audit_shortcuts(scope)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
     elif (command == "ask" and not declines_onboarding(args.request)
           and (getattr(args, "intent", None) == "new-project"
                or (getattr(args, "intent", None) != "ongoing" and introduces_project(args.request)))):
@@ -429,9 +892,7 @@ def main(argv=None):
         if not safe_path(scope, ".star-code/workflow.sqlite3").exists():
             print("This project has no recorded workflow yet. No checks or changes are recorded.")
         else:
-            sys.path.insert(0, str(BUNDLE))
-            from shared.workflow import run
-            print(json.dumps(run(scope, "status"), indent=2, ensure_ascii=False))
+            print(json.dumps(_workflow_run(scope, "status"), indent=2, ensure_ascii=False))
     else:
         route(scope, command, registry, args)
     return 0

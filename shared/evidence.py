@@ -125,7 +125,7 @@ def finding(state, event):
     require(entry["owner"] == event["owner"], "Preserve the existing finding owner.")
     require(entry["criterion"] == event["criterion"], "Preserve the closure criterion.")
     entry["reports"].append(event)
-    if entry["status"] in ("rejected", "verified", "fixed-pending-verification"):
+    if entry["status"] in ("rejected", "verified", "fixed-pending-verification", "deferred"):
         entry["status"] = "open"
         entry["history"].append({"revision": event["revision"], "status": "open",
                                  "reason": "A new observation requires review.", "report": event["report"]})
@@ -194,8 +194,19 @@ def signoff(state, event):
                         if f.get("fix_revision") == state["revision"])
     require(event["reviewer"].strip().casefold() not in implementers,
             "Independent sign-off requires a different reviewer.")
-    require(all(f["status"] in ("verified", "rejected") for f in state["findings"].values()),
+    require(all(f["status"] in ("verified", "rejected", "deferred") for f in state["findings"].values()),
             "Open findings still require a decision.")
+    deferred = {}
+    for cause, entry in sorted(state["findings"].items()):
+        if entry["status"] == "deferred":
+            latest = next((row for row in reversed(entry["history"]) if row.get("status") == "deferred"), {})
+            deferred[cause] = {
+                "owner": entry["owner"],
+                "criterion": entry["criterion"],
+                "reason": latest.get("reason", ""),
+                "reviewer": latest.get("reviewer", ""),
+                "revision": latest.get("revision", ""),
+            }
     support = {}
     for key in event["reviewed"]:
         row = passing_check(state, key)
@@ -203,7 +214,10 @@ def signoff(state, event):
         support[key] = {"check": row["id"], "observed_revision": row["revision"]}
     require(any(v["observed_revision"] == state["revision"] for v in support.values()),
             "Sign-off needs at least one check of the final candidate.")
-    state["signoff"] = dict(event, support=support)
+    verdict = dict(event, support=support)
+    if deferred:
+        verdict["deferred_findings"] = deferred
+    state["signoff"] = verdict
 
 
 OPERATIONS = {"criterion": criterion, "check": check, "finding": finding,

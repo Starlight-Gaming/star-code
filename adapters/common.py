@@ -50,6 +50,7 @@ def core_files(bundle, destination):
     dest = _relative(destination)
     files = skill_files(bundle, dest / "skills")
     runtime = (
+        "LICENSE",
         "starcode.py",
         "shared/commands.json",
         "shared/workflow.py",
@@ -78,17 +79,10 @@ def foundation_text(skill_root, bundle=None):
 
     cli = root.parent / "starcode.py"
     sections = [
-        "Apply both foundations below on every project request, including ordinary conversation "
-        f"and standalone skill use. Their installed sources are {sources}. All paths in these "
-        "instructions are relative to the project root.",
-        "Carry the current scope, approvals and explanation preferences forward. When existing "
-        "project records are relevant and local execution is available and authorized, read the "
-        f"saved profile with `python3 -B {cli} --project . profile` and the workflow status with "
-        f"`python3 -B {cli} --project . status` from the selected project directory. These are "
-        "previews. Leave the records untouched. For a narrower approved folder, pass its "
-        "project-relative path with --scope before the command. In text-only sessions, use only "
-        "the profile, scope and evidence actually supplied. Request a needed playbook or hold "
-        "only the work that depends on an unavailable fact.",
+        f"Apply both foundations below on every project request (sources: {sources}; paths project-relative). "
+        f"Carry current scope, approvals and preferences forward. When relevant and authorized, inspect saved state read-only with "
+        f"`python3 -B {cli} --project . profile` and `python3 -B {cli} --project . status` (pass `--scope SUBDIR` for a narrower folder). "
+        "In text-only sessions, use only supplied facts and hold work that needs missing inputs.",
     ]
     for name in ("code-bounds", "plain-english"):
         entry = _source_bytes(bundle, PurePosixPath("skills", name, "SKILL.md")).decode("utf-8")
@@ -102,61 +96,29 @@ def foundation_text(skill_root, bundle=None):
 def onboarding_text(skill_root, question_tool=None):
     """Route a first project idea through the host's actual interaction surface."""
     if skill_root is None:
-        context = (
-            "Use the Cross-Code skill and the project preferences available in this session. "
-            "If you have no approved project storage, use confirmed choices in this conversation "
-            "and tell the person what will carry into a new chat."
-        )
-        save = (
-            "When project-local persistence is unavailable, keep the answers in this chat. "
-            "Never promise that another session will remember them."
-        )
+        context = "Use Cross-Code and session preferences; without project storage, keep choices in this chat and state that limit."
+        save = "Keep confirmed choices in this chat when storage is unavailable; never promise persistence."
     else:
         root = _relative(skill_root)
         cli = f"python3 -B {root.parent}/starcode.py --project ."
         context = (
-            f"Apply `{root}/cross-code/SKILL.md`. When local reads are available and authorized, "
-            f"read this project's saved choices with `{cli} profile`. Combine them with facts "
-            "already supplied and the existing project stack. A person's newest explicit choice "
-            "wins over a saved one. If useful, preview missing fields and suggested choices "
-            f"with `{cli} start GOAL --form`, passing known replies as flags. Pass the user's "
-            "words as separate arguments. The preview supplies form data to the host."
+            f"Read `{root}/cross-code/SKILL.md` for new projects, check `{cli} profile` read-only, "
+            f"and preview missing choices with `{cli} start GOAL --form` if useful."
         )
         save = (
-            f"Only after permission to remember the choices in this project, run `{cli} start "
-            "GOAL --platform PLATFORM --experience LEVEL --language LANGUAGE --save` with the "
-            "actual goal and answered flags. Map experience to never, beginner, intermediate, "
-            "experienced or undisclosed. Omit unanswered flags. Verify the saved choices with "
-            f"`{cli} profile`. In a text-only session keep them in the conversation and explain "
-            "the limit. A profile choice grants no authority to implement, install or publish."
+            f"Only after permission to remember choices, run `{cli} start GOAL --platform PLATFORM "
+            f"--experience LEVEL --language LANGUAGE --save` (omitting unanswered flags) and verify with `{cli} profile`."
         )
-    control = question_tool or (
-        "If this environment exposes an authorized selectable question control, call it. "
-        "Use ordinary text choices if the control is unavailable."
-    )
+    control = question_tool or "Call the host's selectable question control if available, or offer short options as text."
     return "\n\n".join((
-        "Start a project when someone first describes something they want to build in ordinary "
-        "language or selects Start a project. They do not need a command. Use their idea as "
-        "the goal. A one-off explanation, repair, review or routine maintenance request goes "
-        "directly to the requested work. Resume an existing project using its profile.",
-        context,
-        "Determine which of the three core choices are still missing: target platform, coding "
-        "experience, and preferred programming language or help choosing one. Skip known "
-        "answers. When choices remain, make onboarding the first visible interaction before "
-        "a plan, code, edits or installation. Group only missing questions into the real "
-        "selectable form where supported. Each unanswered field is one question. Provide a "
-        "free-text or skip option when available. " + control + " When there is no usable "
-        "control, present the same short options as text. Never draw fake buttons or print the "
-        "tool call or form data as a substitute for opening a supported control. Wait for "
-        "submitted answers. Dismissal and preselected defaults give no answers or consent.",
-        "If the person has already said they have never coded, introduce the visible questions "
-        "with this exact sentence: That's completely okay. We can do this together. Place it "
-        "in the form introduction when available, or beside the form in the chat. If they "
-        "choose never coded in the form, say it immediately after they submit. Explicitly "
-        "apply Plain English and introduce explain using a future selection from their own "
-        "project. When all choices were already supplied, skip the form and continue.",
-        "Give one short recap of the confirmed choices and the next milestone. If project "
-        "storage is available and saving still needs permission, offer Save in this project "
-        "or Keep in this chat during that recap. Honor existing permission and an explicit "
-        "skip. " + save,
+        "Start a project when someone describes something new to build or picks Start a project; "
+        "one-off explain, repair, review or routine maintenance requests go straight to that task. "
+        + context,
+        "Ask only missing core choices (platform, experience, language/guidance; max 3) as the first visible interaction "
+        "before planning, code or installs. Skip known answers and existing stacks. "
+        + control
+        + " When no control is usable, offer short options as text and never fake buttons. "
+        "If the person has never coded, use this exact sentence: That's completely okay. We can do this together. "
+        "Then keep Plain English active, introduce explain on their own code, recap confirmed choices, and ask before saving. "
+        + save,
     )) + "\n"

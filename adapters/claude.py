@@ -84,6 +84,7 @@ def render(bundle):
         "displayName": "Star Code",
         "author": {"name": "Star Code"},
         "version": registry["version"],
+        "license": "MIT",
         "description": "Welcome new developers, review and test software, and explain real project code.",
     }
     plugin_files[".claude-plugin/plugin.json"] = (json.dumps(manifest, indent=2) + "\n").encode()

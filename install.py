@@ -1,4 +1,4 @@
-"""Preview, install and remove project-local integration files."""
+"""Preview, install, upgrade and remove project-local integration files."""
 from __future__ import annotations
 
 import argparse
@@ -16,6 +16,9 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 sys.dont_write_bytecode = True
 BUNDLE = Path(__file__).resolve().parent
+MERGEABLE = frozenset({"AGENTS.md"})
+MERGE_START = b"<!-- star-code:start -->\n"
+MERGE_END = b"\n<!-- star-code:end -->\n"
 
 
 class InstallError(ValueError):
@@ -90,6 +93,39 @@ def project_lock(project):
             os.close(descriptor)
 
 
+def _wrap_block(content: bytes) -> bytes:
+    return MERGE_START + content.rstrip(b"\n") + MERGE_END
+
+
+def _split_merged(data: bytes):
+    start = data.find(MERGE_START)
+    if start == -1:
+        return None
+    if data.find(MERGE_START, start + len(MERGE_START)) != -1:
+        raise InstallError("Multiple Star Code start markers found; preserving file.")
+    end = data.find(MERGE_END, start + len(MERGE_START))
+    if end == -1 or data.find(MERGE_END, end + len(MERGE_END)) != -1:
+        raise InstallError("Malformed Star Code markers found; preserving file.")
+    end_stop = end + len(MERGE_END)
+    return data[:start], data[start:end_stop], data[end_stop:]
+
+
+def _atomic_write(path: Path, data: bytes):
+    temporary = path.with_name(f".{path.name}.star-code-tmp")
+    guard(temporary)
+    if temporary.exists():
+        temporary.unlink()
+    try:
+        with temporary.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
 def inspect_plan(project, files):
     if not files:
         raise InstallError("The adapter produced no installation files.")
@@ -125,6 +161,10 @@ def inspect_plan(project, files):
     return fingerprints, directories
 
 
+def encode_record(record):
+    return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
 def load_record(path, adapter):
     guard(path)
     if not path.is_file():
@@ -139,19 +179,22 @@ def load_record(path, adapter):
             or not isinstance(record.get("files"), dict)
             or not isinstance(record.get("directories"), list)):
         raise InstallError("Unexpected installation record format.")
+    merged = record.get("merged_files", {})
+    if not isinstance(merged, dict):
+        raise InstallError("Unexpected merged file record format.")
+    for name in (*record["files"], *record["directories"], *merged):
+        checked_relative(name)
     return record
 
 
-def read_record(path, adapter, hashes, directories):
+def read_record(path, adapter, hashes, directories, merged_hashes=None):
     record = load_record(path, adapter)
-    if (record["files"] != hashes or any(not isinstance(name, str) or name not in directories
-                                          for name in record["directories"])):
-        raise InstallError("The installation record differs from this bundle. Use the matching bundle or inspect the record.")
+    expected_merged = merged_hashes or {}
+    actual_merged = {k: v["block_digest"] for k, v in record.get("merged_files", {}).items()}
+    if (record["files"] != hashes or actual_merged != expected_merged
+            or any(not isinstance(name, str) or name not in directories for name in record["directories"])):
+        raise InstallError("The installation record differs from this bundle. Use upgrade or the matching bundle.")
     return record
-
-
-def encode_record(record):
-    return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
 def check_files(project, hashes, allow_missing):
@@ -166,6 +209,17 @@ def check_files(project, hashes, allow_missing):
     return missing
 
 
+def check_merged_files(project, merged_records):
+    for name, info in merged_records.items():
+        path = project / name
+        guard(path)
+        if not path.is_file():
+            raise InstallError(f"Merged instruction file is missing: {name}.")
+        split = _split_merged(path.read_bytes())
+        if split is None or digest(split[1]) != info["block_digest"]:
+            raise InstallError(f"Merged Star Code section changed in {name}. Its contents have been preserved.")
+
+
 def check_other_owners(project, adapter, hashes, directories):
     wanted = {name_key(name) for name in hashes}
     wanted_directories = {name_key(name) for name in directories}
@@ -176,19 +230,39 @@ def check_other_owners(project, adapter, hashes, directories):
         receipt = project / f".star-code-install-{match[1]}.json"
         source = receipt if receipt.exists() else path / "record.json"
         foreign = load_record(source, match[1])
-        for name in foreign["files"]:
+        foreign_names = (*foreign["files"], *foreign.get("merged_files", {}))
+        for name in foreign_names:
             relative = checked_relative(name)
             if (name_key(name) in wanted or name_key(name) in wanted_directories
                     or any(name_key(str(parent)) in wanted for parent in relative.parents)):
                 raise InstallError(f"Another integration owns an overlapping path: {name}")
 
 
-def prepare_record(project, adapter, hashes, directories):
-    for name in hashes:
-        if (project / name).exists():
+def prepare_record(project, adapter, files, hashes, directories, merge_instructions=False):
+    owned_hashes = {}
+    merged_records = {}
+    for name, expected in hashes.items():
+        target = project / name
+        if target.exists():
+            if merge_instructions and name in MERGEABLE and target.is_file() and not is_link(target):
+                existing = target.read_bytes()
+                if MERGE_START in existing or MERGE_END in existing:
+                    raise InstallError(f"Existing Star Code markers already present in {name}.")
+                sep = b"\n\n" if existing and not existing.endswith(b"\n") else (b"\n" if existing else b"")
+                block = _wrap_block(files[name])
+                merged_records[name] = {"block_digest": digest(block), "separator": sep.decode("ascii")}
+                continue
             raise InstallError(f"Existing file or directory blocks installation: {name}")
-    return {"format": 1, "adapter": adapter, "files": hashes,
-            "directories": sorted(name for name in directories if not (project / name).exists())}
+        owned_hashes[name] = expected
+    record = {
+        "format": 1,
+        "adapter": adapter,
+        "files": owned_hashes,
+        "directories": sorted(name for name in directories if not (project / name).exists()),
+    }
+    if merged_records:
+        record["merged_files"] = merged_records
+    return record
 
 
 def check_stage(stage, hashes):
@@ -230,10 +304,45 @@ def complete_install(stage, receipt, cleanup, record):
     cleanup.unlink(missing_ok=True)
 
 
+def _apply_merges(project, files, merged_records):
+    for name, info in sorted(merged_records.items()):
+        target = project / name
+        guard(target)
+        existing = target.read_bytes()
+        split = _split_merged(existing)
+        block = _wrap_block(files[name])
+        if split is not None:
+            if digest(split[1]) == info["block_digest"]:
+                continue
+            updated = split[0] + block + split[2]
+        else:
+            sep = info["separator"].encode("ascii")
+            updated = existing + sep + block
+        _atomic_write(target, updated)
+
+
+def _remove_merges(project, merged_records):
+    unmerged = []
+    for name, info in sorted(merged_records.items()):
+        target = project / name
+        guard(target)
+        existing = target.read_bytes()
+        split = _split_merged(existing)
+        if split is None or digest(split[1]) != info["block_digest"]:
+            raise InstallError(f"Merged Star Code section changed during removal: {name}")
+        prefix, _, suffix = split
+        sep = info.get("separator", "").encode("ascii")
+        if sep and not suffix and prefix.endswith(sep):
+            prefix = prefix[:-len(sep)]
+        _atomic_write(target, prefix + suffix)
+        unmerged.append(name)
+    return unmerged
+
+
 def install_files(project, stage, receipt, cleanup, files, record):
     hashes = record["files"]
     check_stage(stage, hashes)
-    for i, name in enumerate(sorted(files)):
+    for i, name in enumerate(sorted(hashes)):
         target = project / name
         guard(target)
         staged = stage / str(i)
@@ -242,7 +351,7 @@ def install_files(project, stage, receipt, cleanup, files, record):
     for name in sorted(record["directories"], key=lambda item: len(PurePosixPath(item).parts)):
         guard(project / name)
         (project / name).mkdir(exist_ok=True)
-    for i, name in enumerate(sorted(files)):
+    for i, name in enumerate(sorted(hashes)):
         staged = stage / str(i)
         if not staged.exists():
             temporary = stage / "writing"
@@ -257,7 +366,9 @@ def install_files(project, stage, receipt, cleanup, files, record):
         guard(target)
         if not target.exists():
             os.link(staged, target)
+    _apply_merges(project, files, record.get("merged_files", {}))
     check_files(project, hashes, allow_missing=False)
+    check_merged_files(project, record.get("merged_files", {}))
     marker = stage / "record.json"
     if cleanup.exists():
         if not cleanup.is_file() or not cleanup.samefile(marker):
@@ -279,6 +390,7 @@ def remove_files(project, receipt, record, missing):
             raise InstallError(f"File changed during removal: {name}")
         path.unlink()
         removed.append(name)
+    unmerged = _remove_merges(project, record.get("merged_files", {}))
     for name in sorted(set(record["directories"]), key=lambda item: -len(PurePosixPath(item).parts)):
         path = project / name
         guard(path)
@@ -290,11 +402,110 @@ def remove_files(project, receipt, record, missing):
             if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
                 raise
     receipt.unlink()
-    return {"summary": "removed", "files": removed, "already_missing": missing}
+    result = {"summary": "removed", "files": removed, "already_missing": missing}
+    if unmerged:
+        result["restored_merged"] = unmerged
+    return result
 
 
-def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str) -> dict:
-    if operation not in ("install", "preview", "uninstall"):
+def upgrade_files(project, adapter, receipt, old_record, files, hashes, directories, merge_instructions):
+    old_owned = old_record["files"]
+    old_merged = old_record.get("merged_files", {})
+    check_files(project, old_owned, allow_missing=False)
+    check_merged_files(project, old_merged)
+
+    new_owned = {}
+    new_merged = {}
+    for name, expected in hashes.items():
+        if name in old_merged:
+            block = _wrap_block(files[name])
+            new_merged[name] = {"block_digest": digest(block), "separator": old_merged[name].get("separator", "")}
+            continue
+        target = project / name
+        if name not in old_owned and target.exists():
+            if merge_instructions and name in MERGEABLE and target.is_file() and not is_link(target):
+                existing = target.read_bytes()
+                if MERGE_START in existing or MERGE_END in existing:
+                    raise InstallError(f"Existing Star Code markers already present in {name}.")
+                sep = b"\n\n" if existing and not existing.endswith(b"\n") else (b"\n" if existing else b"")
+                block = _wrap_block(files[name])
+                new_merged[name] = {"block_digest": digest(block), "separator": sep.decode("ascii")}
+                continue
+            raise InstallError(f"Existing file or directory blocks upgrade: {name}")
+        new_owned[name] = expected
+
+    if new_owned == old_owned and new_merged == old_merged:
+        return {"summary": "already up to date", "files": sorted(hashes)}
+
+    created_dirs = set(old_record["directories"])
+    for name in sorted(directories, key=lambda item: len(PurePosixPath(item).parts)):
+        target = project / name
+        guard(target)
+        if not target.exists():
+            target.mkdir()
+            created_dirs.add(name)
+
+    updated = []
+    added = []
+    for name, expected in sorted(new_owned.items()):
+        target = project / name
+        guard(target)
+        if name in old_owned:
+            if old_owned[name] != expected:
+                _atomic_write(target, files[name])
+                updated.append(name)
+        else:
+            _atomic_write(target, files[name])
+            added.append(name)
+
+    _apply_merges(project, files, new_merged)
+
+    obsolete_merges = {k: v for k, v in old_merged.items() if k not in new_merged}
+    if obsolete_merges:
+        _remove_merges(project, obsolete_merges)
+
+    removed = []
+    for name in sorted(set(old_owned) - set(new_owned)):
+        target = project / name
+        guard(target)
+        if target.exists():
+            target.unlink()
+            removed.append(name)
+
+    for name in sorted(created_dirs - directories, key=lambda item: -len(PurePosixPath(item).parts)):
+        target = project / name
+        guard(target)
+        try:
+            target.rmdir()
+            created_dirs.discard(name)
+        except OSError:
+            pass
+
+    new_record = {
+        "format": 1,
+        "adapter": adapter,
+        "files": new_owned,
+        "directories": sorted(created_dirs),
+    }
+    if new_merged:
+        new_record["merged_files"] = new_merged
+    signed = dict(new_record, integrity=digest(encode_record(new_record)))
+    _atomic_write(receipt, encode_record(signed))
+    check_files(project, new_owned, allow_missing=False)
+    check_merged_files(project, new_merged)
+    return {
+        "summary": "upgraded",
+        "files": sorted(hashes),
+        "added": added,
+        "updated": updated,
+        "removed": removed,
+        "merged": sorted(new_merged),
+    }
+
+
+def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str,
+          *, merge_instructions: bool = False) -> dict:
+    if operation not in ("install", "preview", "upgrade", "uninstall"):
         raise InstallError("Unknown installation operation.")
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", adapter):
         raise InstallError("Invalid adapter identifier.")
@@ -314,13 +525,30 @@ def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str) 
         guard(stage)
         guard(cleanup)
         if receipt.exists():
-            record = read_record(receipt, adapter, hashes, directories)
-            missing = check_files(project, hashes, allow_missing=operation == "uninstall")
+            if operation == "uninstall":
+                record = load_record(receipt, adapter)
+                missing = check_files(project, record["files"], allow_missing=True)
+                check_merged_files(project, record.get("merged_files", {}))
+                complete_install(stage, receipt, cleanup, record)
+                return remove_files(project, receipt, record, missing)
+            if operation == "upgrade":
+                old_record = load_record(receipt, adapter)
+                complete_install(stage, receipt, cleanup, old_record)
+                return upgrade_files(project, adapter, receipt, old_record, files, hashes, directories, merge_instructions)
+            merged_expected = {}
+            old_peek = load_record(receipt, adapter)
+            for name in old_peek.get("merged_files", {}):
+                if name in files:
+                    merged_expected[name] = digest(_wrap_block(files[name]))
+            owned_expected = {k: v for k, v in hashes.items() if k not in merged_expected}
+            record = read_record(receipt, adapter, owned_expected, directories, merged_expected)
+            check_files(project, record["files"], allow_missing=False)
+            check_merged_files(project, record.get("merged_files", {}))
             if operation != "preview":
                 complete_install(stage, receipt, cleanup, record)
-            if operation == "uninstall":
-                return remove_files(project, receipt, record, missing)
             return {"summary": "already installed", "files": sorted(hashes)}
+        if operation == "upgrade":
+            raise InstallError("No existing installation to upgrade. Run install instead.")
         if stage.exists():
             if not stage.is_dir():
                 raise InstallError("An existing item occupies the pending operation directory.")
@@ -339,9 +567,12 @@ def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str) 
                 raise InstallError(f"Unrecognized cleanup marker preserved: {cleanup.name}")
             if operation == "uninstall":
                 return {"summary": "no installation", "files": []}
-            record = prepare_record(project, adapter, hashes, directories)
+            record = prepare_record(project, adapter, files, hashes, directories, merge_instructions=merge_instructions)
             if operation == "preview":
-                return {"summary": "ready to install", "files": sorted(hashes)}
+                out = {"summary": "ready to install", "files": sorted(hashes)}
+                if record.get("merged_files"):
+                    out["merged"] = sorted(record["merged_files"])
+                return out
             stage.mkdir(mode=0o700)
             record["stage_inode"] = stage.stat().st_ino
             marker = stage / "record.json"
@@ -360,19 +591,25 @@ def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str) 
                 stage.rmdir()
                 raise InstallError(f"Could not prepare a recoverable install. The project filesystem must support hard links: {error}") from error
         install_files(project, stage, receipt, cleanup, files, record)
-        return {"summary": "installed", "files": sorted(hashes)}
+        out = {"summary": "installed", "files": sorted(hashes)}
+        if record.get("merged_files"):
+            out["merged"] = sorted(record["merged_files"])
+        return out
 
 
 def main(argv=None):
     registry = json.loads((BUNDLE / "adapters/registry.json").read_bytes())["adapters"]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["preview", "install", "uninstall"])
+    parser.add_argument("operation", choices=["preview", "install", "upgrade", "uninstall"])
     parser.add_argument("adapter", choices=registry)
     parser.add_argument("project", type=Path, help="existing project directory")
+    parser.add_argument("--merge-instructions", action="store_true",
+                        help="When an existing AGENTS.md blocks install/upgrade, append a delimited Star Code section while preserving existing text.")
     args = parser.parse_args(argv)
     try:
         adapter = importlib.import_module(f"adapters.{args.adapter}")
-        result = apply(args.project, args.adapter, adapter.render(BUNDLE), args.operation)
+        result = apply(args.project, args.adapter, adapter.render(BUNDLE), args.operation,
+                       merge_instructions=args.merge_instructions)
     except (ValueError, OSError, ImportError) as error:
         parser.exit(1, f"Installation stopped: {error}\n")
     print(json.dumps(result, indent=2))
