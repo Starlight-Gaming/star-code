@@ -266,6 +266,66 @@ class VersionManagementTests(unittest.TestCase):
             files = releases._render_target_files(bundle, adapter)
             install.apply(project, adapter, files, "install", merge_instructions=merge)
 
+    def test_upgrade_does_not_select_an_older_release(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            files = importlib.import_module("adapters.manual").render(ROOT)
+            install.apply(project, "manual", files, "install")
+            receipt = project / ".star-code-install-manual.json"
+            before = receipt.read_bytes()
+            catalog = self.cat_dir / "older-only.json"
+            catalog.write_text(json.dumps({
+                "format": 1, "releases": [self.catalog_data["releases"][1]],
+            }), encoding="utf-8")
+            for flags in ((), ("--apply",)):
+                with self.subTest(flags=flags):
+                    result = _cli(project, "upgrade", "--catalog", str(catalog), "--json", *flags)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["status"], "no-newer-release")
+                    self.assertEqual(report["installed_version"], "0.2.0")
+                    self.assertEqual(report["latest_version"], "0.1.0-beta.3")
+                    self.assertFalse(report["changed"])
+                    self.assertIn("versions --select", report["message"])
+                    self.assertEqual(receipt.read_bytes(), before)
+
+    def test_upgrade_holds_if_the_installation_changes_before_the_lock(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            self._install_old_adapter(project, "manual")
+            later = importlib.import_module("adapters.manual").render(ROOT)
+            version_file = "star-code/shared/commands.json"
+            registry = json.loads(later[version_file])
+            registry["version"] = "0.3.0"
+            later[version_file] = json.dumps(registry).encode("utf-8")
+            locked = releases._project_lock
+
+            def concurrent_install(target):
+                # Simulate another writer completing before the lock is acquired.
+                install.apply(target, "manual", later, "upgrade")
+                return locked(target)
+
+            with mock.patch.object(releases, "_project_lock", side_effect=concurrent_install):
+                result = releases.change_version(project, catalog=self.catalog_path, approve=True)
+            self.assertEqual(result["status"], "conflict")
+            self.assertFalse(result["changed"])
+            self.assertEqual(releases.detect_installations(project)[0]["version"], "0.3.0")
+
+    def test_version_commands_require_the_installation_root_as_scope(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            self._install_old_adapter(project, "manual")
+            (project / "component").mkdir()
+            before = {p: pack.digest(p.read_bytes()) for p in project.rglob("*") if p.is_file()}
+            for args in (("update",), ("versions", "--form"), ("upgrade", "--apply")):
+                with self.subTest(command=args[0]):
+                    result = _cli(project, "--scope", "component", *args,
+                                  "--catalog", str(self.catalog_path))
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("installation root", result.stderr)
+                    self.assertEqual(result.stdout, "")
+            self.assertEqual({p: pack.digest(p.read_bytes()) for p in project.rglob("*") if p.is_file()}, before)
+
     def test_full_lifecycle_upgrade_downgrade_and_preservation_across_all_adapters(self):
         for adapter in ("antigravity", "claude", "chatgpt", "opencode", "manual"):
             with self.subTest(adapter=adapter), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:

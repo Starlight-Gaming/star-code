@@ -31,6 +31,12 @@ A separately installed `claude` CLI can open the same local project and use its 
 
 To remove the local projection, run `python3 -B install.py uninstall claude "PROJECT"` from the extracted bundle. Open a fresh Code session. For an account upload, open the installed plugin under **Customize → Plugins**, choose **Remove**, and remove only the Star Code text you added to project or folder instructions. Local removal preserves unrelated files. [Remove an account plugin](https://claude.com/docs/plugins/overview#manage-installed-plugins)
 
+## Version commands and hand-placed copies
+
+`/star-update`, `/star-upgrade` and `/star-versions` act on the signed receipt that `install.py` writes in the selected project (`.star-code-install-claude.json`). A copy placed by hand has no receipt, for example one shared by every project under a user-level `~/.claude` folder. For such a copy the commands print "Star Code is not installed in this project yet", exit 1 and change nothing, so they cannot update it. Checked by running `update`, `versions` and `upgrade` against an empty folder.
+
+A hand-placed copy also needs its own path handling. The rendered commands and rule file use project-relative `.claude/...` paths, and the installer does not rewrite them for another location. To update such a copy, repeat its placement from a release whose size and SHA-256 you have checked.
+
 ## First-project onboarding in beta.2
 
 In a signed-in Desktop Code window, a project idea with experience and language already supplied opened one selectable platform group. The tester chose Web and explicitly permitted a project-local save. A fresh desktop conversation recalled the goal, platform, experience and language. The initial observed form did not display the exact beginner welcome. The revised adapter put the welcome in the question itself. In a fresh trial, the form displayed the exact two sentences followed by a short introduction to explaining code. The tester selected the browser option and submitted the separate save confirmation.

@@ -684,7 +684,8 @@ def run_release_cli(project, command, args):
             merge_instructions=bool(args.merge_instructions),
         )
         _print_release_result("upgrade", result, as_json=as_json)
-        return 0 if result["status"] in {"approval-required", "already-current", "canceled", "upgraded", "downgraded"} else 1
+        success = {"approval-required", "already-current", "no-newer-release", "canceled", "upgraded"}
+        return 0 if result["status"] in success else 1
     # versions
     if getattr(args, "select", None) or getattr(args, "cancel", False):
         result = rel.change_version(
@@ -1222,6 +1223,11 @@ def main(argv=None):
     elif command == "explain":
         explain(scope, args)
     elif command in {"update", "upgrade", "versions"}:
+        if scope != project:
+            raise ValueError(
+                "Version commands require the Star Code installation root as their scope. "
+                "Use --project to name that root only if it is authorized."
+            )
         return run_release_cli(project, command, args)
     elif command == "status":
         if not safe_path(scope, ".star-code/workflow.sqlite3").exists():
