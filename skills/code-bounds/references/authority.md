@@ -12,7 +12,13 @@ A single coordinator represents the owner's current instructions. Use the establ
 
 Keep delegated handoffs compact: pass file-backed task briefs or diff paths when a host supports subagents, ask workers for concise summaries (under 15 lines) with `path:line` evidence, and **verify absence claims** (“no issues”, “no matches”) with at least one targeted check before accepting them. Disallow recursive worker spawning unless explicitly authorized.
 
-Relay revocation or pause to affected participants and verify acknowledgment before describing them as stopped. Do not assume an unresponsive participant has stopped. Keep read-only independent work within its own current grant. Report questions through the coordinator and reuse the one answer for covered assignments.
+Relay revocation or pause to affected participants and verify acknowledgment before describing them as stopped. Do not assume an unresponsive participant has stopped. Keep read-only independent work within its own current grant during an ordinary task pause. Report questions through the coordinator and reuse the one answer for covered assignments.
+
+## Privacy handshake, incident pause and default maps
+
+- **Mandatory first-loaded privacy handshake:** Before passing project data or assigning work to any supervisor, coordinator, swarm worker, subagent, automation or resumed session, record their acknowledgment of the active Code Privacy policy digest (`starcode.py --project . workflow privacy-init --owner <worker>`). Workers missing a matching acknowledgment are held at assignment and admission.
+- **Project-wide privacy incident pause:** Unlike an ordinary task pause (which blocks only dependent tasks while independent work continues), a confirmed Code Privacy breach (`workflow privacy-incident`) immediately pauses the entire affected project, bumps approval generation to invalidate stale worker receipts, and blocks late-joining workers, unattended runs and ordinary actions. Only supervised read-only incident assessment (`workflow admit --action read --incident-assessment`) is permitted until the owner directs remediation, checks verify the result, and the owner explicitly decides to resume (`workflow privacy-resolve`).
+- **Default continuous maps (`API_MAP.md` and `CODE_MAP.md`):** Keep maps enabled by default (`workflow map-config` / `start --maps on|off --save`). Assign one map writer in multi-worker runs to prevent collisions, update maps incrementally alongside authorized edits rather than rescanning on unrelated turns, preserve user-authored map sections, keep read-only tasks strictly read-only, and never treat default mapping as permission to publish or modify excluded paths.
 
 ## Work while the owner is away
 

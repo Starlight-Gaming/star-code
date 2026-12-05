@@ -1,5 +1,9 @@
 # Code Compression changes
 
+## 0.3.0
+
+- Required scanning rebuilt archives and metadata with Code Privacy (`privacy archive`) and prohibited compressing away mandatory privacy foundations or license notices.
+
 ## 0.1.0-beta.3
 
 - Added Project Instruction & Prompt Footprint as a 5th lossless read-only surface, clarified logical vs archive checksums, required MIT LICENSE verification and enforced measured-only efficiency reporting.

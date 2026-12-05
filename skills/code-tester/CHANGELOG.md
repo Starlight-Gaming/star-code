@@ -1,5 +1,9 @@
 # Code Tester changes
 
+## 0.3.0
+
+- Required synthetic-only test data, verified minimal documented usage examples and default-on map drift audits, and aligned finite stop rules with Code Privacy.
+
 - `0.2.0` — Added `references/systems-verification.md` (sanitizers, lifecycle churn, fixed-seed stress, atomic rollback, determinism/roundtrip) and `references/invariants-and-maps.md` (domain invariants, standalone strict header/ABI checks, mechanical dual-map drift audit), and expanded the before/after contract matrix in `references/recheck.md`.
 
 ## 0.1.0-beta.3

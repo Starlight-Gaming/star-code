@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.0
+
+- Kept all three foundations active (Code Privacy first) while preserving max-three-question warm onboarding with no compulsory privacy or map questions.
+
 - `0.2.0` — Introduced the optional, no-pressure learning game alongside `/explain` for beginners once a project has safe source code.
 
 ## 0.1.0-beta.3

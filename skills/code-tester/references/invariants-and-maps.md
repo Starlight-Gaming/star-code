@@ -22,16 +22,16 @@ For libraries exposing public C, C++ or FFI headers (or language-equivalent publ
 
 ## 3. Dual map contract (`API_MAP.md` and `CODE_MAP.md`)
 
-When a project maintains caller and contributor maps, keep them cleanly separated:
+Code Bounds keeps `API_MAP.md` and `CODE_MAP.md` enabled by default unless explicitly disabled per project. Keep them proportional, navigable (short orientation, stable links, project-relative paths and symbols) and cleanly separated:
 
-- **`API_MAP.md` (caller-facing public map):** Quick-start integration, stability tiers (**Stable Core** vs. **Experimental / Lab**), public types/enums/constants/exported functions with exact signatures, return and error contracts, ownership (`who allocates / frees`), thread safety and minimal verified usage—with zero internal implementation clutter.
-- **`CODE_MAP.md` (internal contributor map):** Repository architecture layers, internal files, dispatch boundaries, helpers/kernels (with exact data or tensor shapes and safety invariants) and a subsystem-to-verification-command matrix.
+- **`API_MAP.md` (caller-facing public map):** Quick-start integration, stability tiers (**Stable Core** vs. **Experimental / Lab**), public types/enums/constants/exported functions with exact signatures, return and error contracts, ownership (`who allocates / frees`), thread safety and minimal verified synthetic usage examples—with zero internal implementation clutter.
+- **`CODE_MAP.md` (internal contributor map):** Repository architecture layers, internal files, dispatch boundaries, data/privacy boundaries, helpers/kernels (with exact data or tensor shapes and safety invariants) and a subsystem-to-verification-command matrix.
 
 ## 4. Mechanical bidirectional map drift audit
 
-Do not rely on visual skimming when `API_MAP.md` or `CODE_MAP.md` is present. Run a scripted or grep cross-check against the actual revision to verify:
+Do not rely on visual skimming when `API_MAP.md` or `CODE_MAP.md` is enabled. During read-only runs, report missing or stale maps without writing them; during authorized verification, run a scripted or grep cross-check against the actual revision to verify:
 
 1. **Zero missing public symbols:** Every exported public function, type or enum appears in `API_MAP.md`.
 2. **Zero stale or deleted symbols:** Every symbol and file path named in `API_MAP.md` and `CODE_MAP.md` still exists in the tested revision with matching signature or shape.
-3. **Zero sensitive leaks:** Neither map contains credentials, tokens, secrets, personal usernames, local home paths or private machine identifiers.
+3. **Zero sensitive leaks:** Neither map contains credentials, tokens, secrets, personal usernames, local home paths or private machine identifiers (verify with `starcode.py --project . privacy scan`).
 4. **Explicit blind spots:** Note any dynamically exported or runtime-registered symbols that static extraction cannot enumerate.

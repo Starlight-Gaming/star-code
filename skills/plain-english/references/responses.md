@@ -36,4 +36,13 @@ When the person asks to practice reading code or opts into a short guessing chal
 
 ## Morning update
 
-After explicitly authorized unattended work, a suitable opening is “Good morning. Here's what we did.” Summarize verified work, any failures, held or unrun checks, routine autonomous rulings recorded, and remaining work. Give the reason for each decision the owner must make and a concrete way to resume. Keep actual counts and source identity available. Identify naturally completed work even if another step was blocked.
+After explicitly authorized unattended work, a suitable opening is “Good morning. Here's what we did.” Summarize verified work, any failures, held or unrun checks, routine autonomous rulings recorded, and remaining work. If a Code Privacy incident pause occurred, put it first at the top of the summary. Give the reason for each decision the owner must make and a concrete way to resume. Keep actual counts and source identity available. Identify naturally completed work even if another step was blocked.
+
+## Privacy incident notice (private, plain English)
+
+When Code Privacy confirms a personal-information or credential exposure, notify the owner **once** privately in everyday language (do not repeat duplicate alerts from every worker) and include:
+
+1. **Status:** Confirm that project work, workers and outward publication are paused and unfinished work/evidence is preserved without deleting or rewriting history.
+2. **Where & what:** Affected repository, project-relative file/path or Git ref/commit, data category (redacted by default, e.g. `[REDACTED:personal_email:a1b2c3d4]`; offer the exact value privately if the verified owner requests it), and whether exposure is current, historical or both.
+3. **Coverage & limits:** Exactly what was scanned, what was skipped or unavailable, and whether remote refs/PRs/forks/caches require separate verification.
+4. **Next decision:** Safe remediation choices and a clear prompt asking how the owner wants to proceed before any file edit, history rewrite or resume.

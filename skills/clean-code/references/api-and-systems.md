@@ -46,7 +46,7 @@ Distinguish three interface tiers across public headers, `README.md`, `API_MAP.m
 ## 7. Non-obvious invariant provenance and dual map sync
 
 - Record the *why* behind every non-obvious clamp, epsilon floor, precision threshold, ordering barrier or intentional calibration constant in `DEVELOPMENT.md` (indexed by project-relative file and stable symbol), or retain it inline when separating it would make future edits unsafe.
-- Whenever cleanup adds, renames, extracts, consolidates or removes symbols or files:
-  - Update `API_MAP.md` (if used) for public contract, ownership, thread-safety or stability-tier changes—keeping internal implementation details out.
-  - Update `CODE_MAP.md` (if used) for moved/extracted internal helpers, file boundaries, data shapes and verification targets.
-  - Confirm `README.md` and `DEVELOPMENT.md` match the actual codebase with no contradictions.
+- Whenever cleanup adds, renames, extracts, consolidates or removes symbols or files (unless the owner opted out of project maps):
+  - Update `API_MAP.md` incrementally for public contract, ownership, error-behavior, thread-safety, minimal usage example or stability-tier changes—keeping internal implementation details out and preserving user-authored sections.
+  - Update `CODE_MAP.md` incrementally for moved/extracted internal helpers, file boundaries, data shapes, data/privacy boundaries and verification targets.
+  - Confirm `README.md`, `API_MAP.md`, `CODE_MAP.md` and `DEVELOPMENT.md` match the actual codebase with no contradictions or personal data.
