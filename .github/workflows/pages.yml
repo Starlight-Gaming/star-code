@@ -72,7 +72,7 @@ jobs:
         run: |
           python3 -B site-testing/tools/check_public.py site-testing
           python3 -B site-testing/starcode.py --project site-testing privacy scan --json >/dev/null
-          python3 -B site-testing/starcode.py --project site-testing privacy archive site-testing/docs/star-code-beta.zip --json >/dev/null
+          python3 -B site-testing/starcode.py --project site-testing privacy archive docs/star-code-beta.zip --json >/dev/null
 
       - name: Check out Experimental
         if: steps.channel-refs.outputs.experimental_exists == 'true'
@@ -87,7 +87,7 @@ jobs:
         run: |
           python3 -B site-experimental/tools/check_public.py site-experimental
           python3 -B site-experimental/starcode.py --project site-experimental privacy scan --json >/dev/null
-          python3 -B site-experimental/starcode.py --project site-experimental privacy archive site-experimental/docs/star-code-beta.zip --json >/dev/null
+          python3 -B site-experimental/starcode.py --project site-experimental privacy archive docs/star-code-beta.zip --json >/dev/null
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
