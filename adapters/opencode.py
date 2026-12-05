@@ -11,7 +11,7 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
     registry = json.loads((bundle / "shared/commands.json").read_text(encoding="utf-8"))
     startup = foundation_text(".opencode/skills", bundle)
     startup += (
-        "\nUse the skill tool for code-bounds and plain-english before acting on ordinary "
+        "\nUse the skill tool for code-privacy first, then code-bounds and plain-english before acting on ordinary "
         "requests and commands. Honor its permission result. Read the current project "
         "profile when available. A dismissed question pauses the decision it covered.\n"
     )
@@ -41,12 +41,17 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
             instruction = f"Use the skill tool to load {skill}. Follow it for this request."
         if command == "explain":
             instruction += (
-                " Show the exact selected source followed immediately by its Plain English "
-                "explanation. Recover source text from the scoped file when a preview "
-                "has shortened or numbered the lines. Keep the source untouched."
+                " Show the exact selected source (unless Code Privacy requires refusing or redacting private data) "
+                "followed immediately by its Plain English explanation. Recover source text from the scoped file "
+                "when a preview has shortened or numbered the lines. Keep the source untouched."
             )
         elif command == "start":
             instruction += "\n\n" + onboarding
+        elif command == "privacy":
+            instruction += (
+                " Run python3 -B .opencode/starcode.py --project . privacy gate (read-only local check) "
+                "before committing, pushing, opening PRs/issues or publishing."
+            )
         elif command == "update":
             instruction += (
                 " Run python3 -B .opencode/starcode.py --project . update (read-only) "
@@ -64,6 +69,7 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
                 "preview --select VERSION, and add --apply --preview-token TOKEN only after explicit approval."
             )
         descriptions = {
+            "privacy": "Run local read-only privacy checks before committing, pushing or publishing",
             "start": "Start a project with Star Code",
             "update": "Check installed and latest compatible official Star Code versions",
             "upgrade": "Preview and install the latest compatible official Star Code release",
@@ -72,7 +78,7 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
         description = descriptions.get(command, f"Star Code {command}")
         template = (
             f"---\ndescription: {description}\n---\n"
-            f"Apply code-bounds and plain-english. {instruction}\n\n$ARGUMENTS\n"
+            f"Apply code-privacy, code-bounds and plain-english in order. {instruction}\n\n$ARGUMENTS\n"
         )
         files[f".opencode/commands/star-{command}.md"] = template.encode("utf-8")
     return files

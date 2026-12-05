@@ -10,17 +10,19 @@
     "revision": {"type": "string", "minLength": 1},
     "source_owner": {"type": "string", "minLength": 1},
     "sequence": {"type": "integer", "minimum": 0},
-    "skill": {"enum": ["code-bounds", "plain-english", "cross-code", "code-design", "code-structure", "clean-code", "code-tester", "code-requests", "code-hygiene", "code-compression"]},
-    "skill_version": {"const": "0.1.0-beta.2"},
+    "skill": {"enum": ["code-privacy", "code-bounds", "plain-english", "cross-code", "code-design", "code-structure", "clean-code", "code-tester", "code-requests", "code-hygiene", "code-compression"]},
+    "skill_version": {"const": "0.3.0"},
     "maturity": {"const": "beta"},
     "next_owner": {"type": "string", "minLength": 1},
-    "foundations": {"const": ["code-bounds", "plain-english"]},
+    "foundations": {"const": ["code-privacy", "code-bounds", "plain-english"]},
     "approval": {"anyOf": [{"type": "null"}, {"$ref": "scope.schema.json"}]},
     "tasks": {"type": "object"},
     "requirements": {"type": "object"},
     "coverage": {"type": "array"},
     "findings": {"type": "object"},
-    "signoff": {"type": ["object", "null"]}
+    "signoff": {"type": ["object", "null"]},
+    "privacy": {"type": "object"},
+    "maps": {"type": "object"}
   },
   "additionalProperties": false
 }

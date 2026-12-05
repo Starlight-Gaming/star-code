@@ -12,8 +12,8 @@ def render(bundle, *, include_onboarding: bool = True):
 
 Open your project with the environment you normally use. If it supports persistent project
 instructions and you want Star Code active there, add the block below alongside your rules. If it only
-accepts chat messages, paste the block at the start of each new chat. Its two foundations
-are included in full. Supply a named playbook when the task calls for it.
+accepts chat messages, paste the block at the start of each new chat. Its three foundations
+(Code Privacy, Code Bounds and Plain English) are included in full, with Code Privacy first. Supply a named playbook when the task calls for it.
 
 [Start a project](#start-a-project)
 
@@ -39,7 +39,7 @@ explanation, ask directly. “Explain the selected function” goes straight to 
 Keep sensitive selections inside the environment you approved.
 
 To use a single skill, supply its `SKILL.md` and any referenced playbook it needs.
-Give the host the two foundations for the same scope and communication rules. When
+Give the host all three foundations (starting with Code Privacy) for the same privacy, scope and communication rules. When
 the environment cannot read project files, attach only the approved instructions and
 inputs needed for that request. A text-only session cannot independently inspect your
 files, run checks, or persist your profile. Ask it to carry the confirmed choices in
@@ -60,8 +60,8 @@ The environment handles the conversation, explanation and any authorized enginee
 
 ## Check and remove
 
-Open a new project session and make an ordinary request. Confirm it applies both
-foundations, honors the current scope and explains the result clearly. A copied file
+Open a new project session and make an ordinary request. Confirm it applies all three
+foundations (starting with Code Privacy), honors the current scope and explains the result clearly. Run a local read-only privacy check before committing or publishing with `python3 -B star-code/starcode.py --project . privacy gate`. A copied file
 alone does not establish that the environment loaded it.
 
 From the original bundle, run `python3 -B install.py uninstall manual PROJECT`, replacing

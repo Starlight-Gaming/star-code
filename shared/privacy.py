@@ -1,0 +1,1460 @@
+"""Local read-only privacy scanner and fail-closed publication gate.
+
+Standard library only. Zero telemetry, zero network calls, zero third-party
+dependencies. All reports redact matched sensitive values by default.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import subprocess
+import unicodedata
+import zipfile
+
+BUNDLE = Path(__file__).resolve().parents[1]
+MAX_SCAN_BYTES = 1024 * 1024
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
+MAX_ARCHIVE_MEMBERS = 4096
+MAX_HISTORY_DIFF_BYTES = 16 * 1024 * 1024
+SKIP_DIRS = frozenset({
+    ".git", ".star-code", "node_modules", "__pycache__", ".venv", "venv",
+    ".mypy_cache", ".pytest_cache", ".ruff_cache",
+})
+SENSITIVE_FILENAMES = frozenset({
+    ".env", ".npmrc", ".pypirc", ".netrc", ".htpasswd",
+    "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+    "credentials.json", "service-account.json",
+})
+SENSITIVE_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".kdbx", ".jks", ".keystore"})
+SAFE_ENV_SUFFIXES = frozenset({".example", ".sample", ".template", ".dist"})
+
+HOST_DATA_NOTE = (
+    "Star Code's privacy scanner runs strictly locally with Python's standard library "
+    "(zero telemetry, zero hidden uploads, zero external scanning). This local behavior "
+    "is separate from your host AI provider's own prompt and session data handling."
+)
+DEFAULT_LIMITATIONS = (
+    "Pattern-based local scanning cannot detect unknown personal names or handles unless configured privately in .star-code/privacy.json or --private-terms-stdin.",
+    "Binary files, images, screenshots, excluded dependency/cache folders (such as node_modules and .venv), and blobs larger than 1 MiB are not text-parsed and are listed under coverage.skipped.",
+    "Pseudonymous Git author and committer metadata does not make a public hosting account anonymous.",
+    "Star Code installs no automatic Git or host hooks; third-party tools outside Star Code are not automatically blocked.",
+    "Previously published remote branches, PR refs, forks and provider caches require separate verification outside local files.",
+)
+
+# Regexes are constructed without embedding literal private-pattern examples.
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24})(?![A-Za-z0-9._%+-])")
+_PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----")
+_CREDENTIAL_RE = re.compile(
+    r"\b(?:"
+    r"gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|github_" + r"pat_[A-Za-z0-9_]{20,}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|AIza[0-9A-Za-z_-]{35}"
+    r"|glpat-[A-Za-z0-9_-]{20,}"
+    r"|npm_[A-Za-z0-9]{20,}"
+    r"|pypi-[A-Za-z0-9_-]{24,}"
+    r"|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|sk-(?:live-|test-|proj-)?[A-Za-z0-9_-]{20,}"
+    r"|xox" + r"[baprs]-[A-Za-z0-9-]{15,}"
+    r")\b"
+)
+_LOCAL_PATH_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_\\])(?:"
+    r"/(?:home|users)/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:/[^\s\"'`<>|;,\)\]]*)?"
+    r"|[A-Za-z]:[\\/]users[\\/][A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:[\\/][^\s\"'`<>|;,\)\]]*)?"
+    r"|/volum" + r"es/[A-Za-z0-9][A-Za-z0-9._ -]{0,63}"
+    r"|file" + r"://[^\s\"'`<>|;,\)\]]+"
+    r")"
+)
+_PRIVATE_URL_RE = re.compile(
+    r"https?://(?:docs\.google\.com/(?:document|spreadsheets|presentation)/d/"
+    r"|drive\.google\.com/(?:file/d/|drive/folders/))[A-Za-z0-9_-]{12,}"
+)
+_LABELED_PHONE_RE = re.compile(
+    r"(?i)\b(?:phone|tel|telephone|mobile|cell)\s*[:=]\s*"
+    r"(\+?\d{1,3}[\s.-]?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})\b"
+)
+_SUSPECTED_PHONE_RE = re.compile(
+    r"(?<![A-Za-z0-9._/-])(\+\d{1,3}[\s.-]\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}"
+    r"|\(\d{3}\)\s*\d{3}[\s.-]\d{4})(?![A-Za-z0-9._/-])"
+)
+_STREET_SUFFIX = r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Court|Ct|Way|Place|Pl|Circle|Cir)"
+_LABELED_ADDRESS_RE = re.compile(
+    rf"(?i)\b(?:home\s+address|street\s+address|mailing\s+address|address)\s*[:=]\s*"
+    rf"(\d{{1,6}}\s+[A-Z][A-Za-z0-9.'-]+(?:\s+[A-Z][A-Za-z0-9.'-]+){{0,3}}\s+{_STREET_SUFFIX}\.?)\b"
+)
+_SUSPECTED_ADDRESS_RE = re.compile(
+    rf"(?<![A-Za-z0-9])(\d{{2,6}}\s+[A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){{0,2}}\s+{_STREET_SUFFIX}\.?)(?![A-Za-z0-9])"
+)
+_SUSPECTED_SECRET_RE = re.compile(
+    r"""(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret[_-]?key)\b\s*[:=]\s*(?:["']([^"'\s]{12,128})["']|([A-Za-z0-9_./+=~-]{16,128})(?=\s|$|#))"""
+)
+_BENIGN_SECRET_VALUES = frozenset({
+    "changeme", "change-me", "change_me", "placeholder", "your-api-key",
+    "your_api_key", "your-token-here", "example-token", "dummy-secret",
+    "test-secret-value", "replace-me", "not-a-real-secret", "redacted",
+})
+_LICENSE_HINT_RE = re.compile(
+    r"(?i)\b(?:copyright|spdx-license-identifier|mit license|apache license|bsd license|permission is hereby granted|all rights reserved)\b"
+)
+_LICENSE_FILENAMES = frozenset({"license", "license.md", "license.txt", "copying", "notice", "notice.md", "notice.txt"})
+_SAFE_NOREPLY_DOMAINS = (
+    "users.noreply.github.com",
+    "users.noreply.gitlab.com",
+    "noreply.codeberg.org",
+    "users.noreply.gitea.com",
+    "noreply.github.com",
+)
+_SYNTHETIC_DOMAINS = (
+    "example.com",
+    "example.org",
+    "example.net",
+)
+_SYNTHETIC_TLDS = (".example", ".invalid", ".test", ".localhost")
+_TRAILER_EMAIL_RE = re.compile(
+    r"(?im)^(Co-Authored-By|Signed-off-by|Reviewed-by|Acked-by|Reported-by|Author)\s*:\s*([^<\n]+?)\s*<([^>\s]+)>\s*$"
+)
+_GIT_STRIP_ENV = frozenset({"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"})
+
+
+def _folded(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def redact_value(value: str, category: str) -> str:
+    """Return a deterministic redacted tag without exposing raw sensitive text."""
+    digest = hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()[:8]
+    return f"[REDACTED:{category}:{digest}]"
+
+
+def _scrub_built_in_patterns(text: str, allowed_emails: set[str] | None = None, allowed_domains: set[str] | None = None) -> str:
+    """Redact built-in sensitive patterns inside location/ref labels."""
+    out = _PRIVATE_KEY_RE.sub(lambda m: redact_value(m.group(0), "private_key"), text)
+    out = _CREDENTIAL_RE.sub(lambda m: redact_value(m.group(0), "credential"), out)
+    out = _PRIVATE_URL_RE.sub(lambda m: redact_value(m.group(0), "private_url"), out)
+    out = _LOCAL_PATH_RE.sub(lambda m: redact_value(m.group(0), "local_path"), out)
+
+    def _sub_email(match: re.Match[str]) -> str:
+        addr = match.group(1)
+        dom = addr.casefold().partition("@")[2]
+        if is_safe_noreply_email(addr, allowed_emails) or is_synthetic_email(addr) or (allowed_domains and dom in allowed_domains):
+            return addr
+        return redact_value(addr, "personal_email")
+
+    return _EMAIL_RE.sub(_sub_email, out)
+
+
+def _sanitize_label(label: str, config: dict, *, reveal: bool = False) -> str:
+    """Redact configured private terms (Unicode NFKC/casefold aware) and built-in sensitive patterns in labels."""
+    if reveal or not label:
+        return label
+    sanitized = _scrub_built_in_patterns(
+        label,
+        allowed_emails=config.get("allowed_emails"),
+        allowed_domains=config.get("allowed_domains"),
+    )
+    terms = [t for t in config.get("private_terms", []) if t]
+    if not terms:
+        return sanitized
+    # Normalize NFC/NFKC so NFD combining marks or ligatures never dodge redaction.
+    for term in terms:
+        folded_term = _folded(term)
+        if not folded_term or folded_term not in _folded(sanitized):
+            continue
+        replacement = redact_value(term, "private_term")
+        direct = re.sub(re.escape(term), replacement, sanitized, flags=re.IGNORECASE)
+        if folded_term not in _folded(direct):
+            sanitized = direct
+            continue
+        # Fallback for NFKC/casefold differences (e.g. combining accents or ß vs ss):
+        # redact each matching slash/colon/bang-delimited segment without leaking raw text.
+        parts = re.split(r"([/:!])", sanitized)
+        for idx, part in enumerate(parts):
+            if part not in {"/", ":", "!"} and folded_term in _folded(part):
+                norm_part = unicodedata.normalize("NFKC", part)
+                direct_norm = re.sub(re.escape(unicodedata.normalize("NFKC", term)), replacement, norm_part, flags=re.IGNORECASE)
+                parts[idx] = direct_norm if folded_term not in _folded(direct_norm) else replacement
+        sanitized = "".join(parts)
+    return sanitized
+
+
+def _os_error_reason(exc: OSError) -> str:
+    """Format an OSError reason without embedding absolute host paths."""
+    return exc.strerror or type(exc).__name__
+
+
+def policy_digest(bundle: Path | None = None) -> str:
+    """Return the SHA-256 digest of the canonical Code Privacy policy skill."""
+    root = Path(bundle).resolve() if bundle is not None else BUNDLE
+    skill = root / "skills" / "code-privacy" / "SKILL.md"
+    if skill.is_symlink() or not skill.is_file():
+        raise ValueError("Missing canonical skills/code-privacy/SKILL.md policy file.")
+    return hashlib.sha256(skill.read_bytes()).hexdigest()
+
+
+def is_safe_noreply_email(email: str, allowed_emails: set[str] | None = None) -> bool:
+    """Return True if an email is an accepted privacy-safe noreply or explicitly allowed identity."""
+    cleaned = email.strip().casefold()
+    if not cleaned:
+        return False
+    if allowed_emails and cleaned in allowed_emails:
+        return True
+    if cleaned == "noreply@local":
+        return True
+    if "@" not in cleaned:
+        return False
+    local, _, domain = cleaned.partition("@")
+    if not local or not domain:
+        return False
+    if domain in _SAFE_NOREPLY_DOMAINS:
+        return True
+    if local in {"noreply", "no-reply"} and domain.endswith(".local"):
+        return True
+    return False
+
+
+def is_synthetic_email(email: str) -> bool:
+    """Return True for RFC 2606 / explicitly synthetic placeholder domains."""
+    cleaned = email.strip().casefold()
+    if "@" not in cleaned:
+        return False
+    _, _, domain = cleaned.partition("@")
+    return domain in _SYNTHETIC_DOMAINS or domain.endswith(_SYNTHETIC_TLDS)
+
+
+def contains_raw_sensitive(text: str, private_terms: tuple[str, ...] | list[str] = ()) -> bool:
+    """Return True if text appears to contain unredacted personal data, credentials, keys, paths, or private terms."""
+    if not isinstance(text, str) or not text:
+        return False
+    if (
+        _PRIVATE_KEY_RE.search(text)
+        or _CREDENTIAL_RE.search(text)
+        or _LOCAL_PATH_RE.search(text)
+        or _PRIVATE_URL_RE.search(text)
+        or _LABELED_PHONE_RE.search(text)
+        or _LABELED_ADDRESS_RE.search(text)
+    ):
+        return True
+    for match in _EMAIL_RE.finditer(text):
+        addr = match.group(1)
+        if not is_safe_noreply_email(addr) and not is_synthetic_email(addr):
+            return True
+    if private_terms:
+        folded_text = _folded(text)
+        for term in private_terms:
+            if isinstance(term, str) and term.strip() and _folded(term.strip()) in folded_text:
+                return True
+    return False
+
+
+def _safe_project_path(root: Path, relative: str) -> Path:
+    path = Path(relative)
+    if path.anchor or ".." in path.parts:
+        raise ValueError("Use a project-relative path inside the selected scope.")
+    current = root
+    for part in path.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f"Refusing linked path component inside scope: {part}")
+    return current
+
+
+def _require_list_field(raw: dict, field: str) -> list:
+    value = raw.get(field, [])
+    if not isinstance(value, list):
+        raise ValueError(f".star-code/privacy.json field {field!r} must be a JSON list.")
+    return value
+
+
+def load_private_config(project: Path, extra_terms: tuple[str, ...] | list[str] = ()) -> dict:
+    """Read optional project-private .star-code/privacy.json without creating or modifying files."""
+    root = Path(project).absolute()
+    cfg = {
+        "loaded": False,
+        "path": ".star-code/privacy.json",
+        "private_terms": [],
+        "allowed_emails": set(),
+        "allowed_domains": set(),
+        "allowed_identities": [],
+        "warnings": [],
+    }
+    config_path = _safe_project_path(root, ".star-code/privacy.json")
+    if config_path.exists():
+        info = config_path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(".star-code/privacy.json must be an ordinary unshared regular file.")
+        if os.name != "nt" and (info.st_mode & 0o077):
+            cfg["warnings"].append(".star-code/privacy.json has broad filesystem permissions; restrict it with chmod 600.")
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("format") != 1:
+            raise ValueError(".star-code/privacy.json must be a JSON object with format: 1.")
+        cfg["loaded"] = True
+        for term in _require_list_field(raw, "private_terms"):
+            if isinstance(term, str) and term.strip():
+                cfg["private_terms"].append(term.strip())
+        for addr in _require_list_field(raw, "allowed_emails"):
+            if isinstance(addr, str) and addr.strip():
+                cfg["allowed_emails"].add(addr.strip().casefold())
+        for dom in _require_list_field(raw, "allowed_domains"):
+            if isinstance(dom, str) and dom.strip():
+                cfg["allowed_domains"].add(dom.strip().casefold().lstrip("@"))
+        for ident in _require_list_field(raw, "allowed_identities"):
+            if isinstance(ident, dict):
+                name = str(ident.get("name", "")).strip()
+                email = str(ident.get("email", "")).strip().casefold()
+                if name or email:
+                    cfg["allowed_identities"].append({"name": name, "email": email})
+                    if email:
+                        cfg["allowed_emails"].add(email)
+
+    seen_terms = {_folded(t) for t in cfg["private_terms"]}
+    for term in extra_terms:
+        if isinstance(term, str) and term.strip():
+            key = _folded(term.strip())
+            if key not in seen_terms:
+                seen_terms.add(key)
+                cfg["private_terms"].append(term.strip())
+    return cfg
+
+
+def init_local_config(project: Path) -> dict:
+    """Create a project-private .star-code/privacy.json template (mode 0600) if absent."""
+    root = Path(project).absolute()
+    if any(node.is_symlink() for node in (root, *root.parents)) or not root.is_dir():
+        raise ValueError("Choose an existing, unlinked project directory.")
+    folder = _safe_project_path(root, ".star-code")
+    target = _safe_project_path(root, ".star-code/privacy.json")
+    if target.exists():
+        return {"created": False, "path": ".star-code/privacy.json",
+                "message": "Existing .star-code/privacy.json was preserved."}
+    folder.mkdir(mode=0o700, exist_ok=True)
+    template = {
+        "format": 1,
+        "private_terms": [],
+        "allowed_identities": [],
+        "allowed_emails": [],
+        "allowed_domains": [],
+    }
+    payload = (json.dumps(template, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return {
+        "created": True,
+        "path": ".star-code/privacy.json",
+        "message": (
+            "Created private .star-code/privacy.json (mode 0600). Keep .star-code/ out of Git; "
+            "add private names, handles or identifiers locally if desired."
+        ),
+    }
+
+
+def _finding(
+    classification: str,
+    category: str,
+    location: str,
+    raw_value: str,
+    *,
+    surface: str,
+    exposure: str,
+    evidence: str,
+    config: dict | None = None,
+    line: int | None = None,
+    commit: str | None = None,
+    ref: str | None = None,
+    reveal: bool = False,
+) -> dict:
+    cfg = config or {}
+    item = {
+        "classification": classification,
+        "category": category,
+        "surface": surface,
+        "location": _sanitize_label(location, cfg, reveal=reveal),
+        "exposure": exposure,
+        "redacted": redact_value(raw_value, category),
+        "evidence": evidence,
+    }
+    if line is not None:
+        item["line"] = line
+    if commit is not None:
+        item["commit"] = commit
+    if ref is not None:
+        item["ref"] = _sanitize_label(ref, cfg, reveal=reveal)
+    if reveal:
+        item["value"] = raw_value
+    return item
+
+
+def check_sensitive_filename(
+    rel_path: str,
+    config: dict,
+    *,
+    surface: str = "files",
+    exposure: str = "current",
+    reveal: bool = False,
+    commit: str | None = None,
+) -> list[dict]:
+    """Check a project-relative filename/path for sensitive names, private terms, emails or credentials."""
+    findings = []
+    name = PurePosixPath(rel_path).name
+    lowered = name.casefold()
+    suffix = PurePosixPath(rel_path).suffix.casefold()
+    if (
+        lowered in SENSITIVE_FILENAMES
+        or (lowered.startswith(".env.") and suffix not in SAFE_ENV_SUFFIXES)
+        or suffix in SENSITIVE_SUFFIXES
+    ):
+        findings.append(_finding(
+            "confirmed", "sensitive_file", rel_path, name,
+            surface=surface, exposure=exposure, config=config, commit=commit,
+            evidence="Filename matches a credential, key or private environment file convention.",
+            reveal=reveal,
+        ))
+    folded_path = _folded(rel_path)
+    for term in config.get("private_terms", []):
+        if _folded(term) in folded_path:
+            findings.append(_finding(
+                "confirmed", "private_filename", rel_path, term,
+                surface=surface, exposure=exposure, config=config, commit=commit,
+                evidence="Path or filename matched a configured local private term.",
+                reveal=reveal,
+            ))
+    allowed_emails = config.get("allowed_emails", set())
+    allowed_domains = config.get("allowed_domains", set())
+    for match in _EMAIL_RE.finditer(rel_path):
+        addr = match.group(1)
+        dom = addr.casefold().partition("@")[2]
+        if not is_safe_noreply_email(addr, allowed_emails) and not is_synthetic_email(addr) and dom not in allowed_domains:
+            findings.append(_finding(
+                "confirmed", "personal_email", rel_path, addr,
+                surface=surface, exposure=exposure, config=config, commit=commit,
+                evidence="Filename or path contains a non-noreply email address.",
+                reveal=reveal,
+            ))
+    for match in _CREDENTIAL_RE.finditer(rel_path):
+        findings.append(_finding(
+            "confirmed", "credential", rel_path, match.group(0),
+            surface=surface, exposure=exposure, config=config, commit=commit,
+            evidence="Filename or path contains a credential or token pattern.",
+            reveal=reveal,
+        ))
+    return findings
+
+
+def _scan_lines(
+    text: str,
+    *,
+    location: str,
+    surface: str,
+    exposure: str,
+    config: dict,
+    reveal: bool = False,
+    commit: str | None = None,
+    ref: str | None = None,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    benign: list[dict] = []
+    allowed_emails = config.get("allowed_emails", set())
+    allowed_domains = config.get("allowed_domains", set())
+    private_terms = [(term, _folded(term)) for term in config.get("private_terms", [])]
+    is_license_file = re.split(r"[:!/\\]", location)[-1].casefold() in _LICENSE_FILENAMES
+    safe_loc = _sanitize_label(location, config, reveal=reveal)
+
+    for lineno, line in enumerate(text.splitlines(), 1):
+        folded_line = _folded(line)
+        for raw_term, key in private_terms:
+            if key in folded_line:
+                confirmed.append(_finding(
+                    "confirmed", "private_term", safe_loc, raw_term,
+                    surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                    evidence="Matched a configured local private term.",
+                    reveal=reveal,
+                ))
+
+        for match in _PRIVATE_KEY_RE.finditer(line):
+            confirmed.append(_finding(
+                "confirmed", "private_key", safe_loc, match.group(0),
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Private key header detected.",
+                reveal=reveal,
+            ))
+
+        for match in _CREDENTIAL_RE.finditer(line):
+            confirmed.append(_finding(
+                "confirmed", "credential", safe_loc, match.group(0),
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="High-confidence API token or credential pattern detected.",
+                reveal=reveal,
+            ))
+
+        for match in _LOCAL_PATH_RE.finditer(line):
+            confirmed.append(_finding(
+                "confirmed", "local_path", safe_loc, match.group(0),
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Local filesystem user path or file URI detected.",
+                reveal=reveal,
+            ))
+
+        for match in _PRIVATE_URL_RE.finditer(line):
+            confirmed.append(_finding(
+                "confirmed", "private_url", safe_loc, match.group(0),
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Private cloud document or drive link detected.",
+                reveal=reveal,
+            ))
+
+        for match in _EMAIL_RE.finditer(line):
+            addr = match.group(1)
+            domain = addr.casefold().partition("@")[2]
+            if is_safe_noreply_email(addr, allowed_emails) or domain in allowed_domains:
+                benign.append({
+                    "category": "email",
+                    "location": safe_loc,
+                    "line": lineno,
+                    "reason": "safe-noreply-or-allowed",
+                    "redacted": redact_value(addr, "email"),
+                })
+                continue
+            if is_synthetic_email(addr):
+                benign.append({
+                    "category": "email",
+                    "location": safe_loc,
+                    "line": lineno,
+                    "reason": "synthetic-example-domain",
+                    "redacted": redact_value(addr, "email"),
+                })
+                continue
+            if is_license_file or _LICENSE_HINT_RE.search(line):
+                benign.append({
+                    "category": "email",
+                    "location": safe_loc,
+                    "line": lineno,
+                    "reason": "license-or-attribution",
+                    "redacted": redact_value(addr, "email"),
+                })
+                continue
+            confirmed.append(_finding(
+                "confirmed", "personal_email", safe_loc, addr,
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Non-noreply email address detected outside recognized license attribution.",
+                reveal=reveal,
+            ))
+
+        labeled_phones = set()
+        for match in _LABELED_PHONE_RE.finditer(line):
+            val = match.group(1)
+            labeled_phones.add(val)
+            confirmed.append(_finding(
+                "confirmed", "phone_number", safe_loc, val,
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Labeled phone number detected.",
+                reveal=reveal,
+            ))
+        for match in _SUSPECTED_PHONE_RE.finditer(line):
+            val = match.group(1)
+            if val not in labeled_phones:
+                suspected.append(_finding(
+                    "suspected", "suspected_phone", safe_loc, val,
+                    surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                    evidence="Phone-like number pattern requires manual confirmation.",
+                    reveal=reveal,
+                ))
+
+        labeled_addrs = set()
+        for match in _LABELED_ADDRESS_RE.finditer(line):
+            val = match.group(1)
+            labeled_addrs.add(val)
+            confirmed.append(_finding(
+                "confirmed", "street_address", safe_loc, val,
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Labeled street address detected.",
+                reveal=reveal,
+            ))
+        for match in _SUSPECTED_ADDRESS_RE.finditer(line):
+            val = match.group(1)
+            if val not in labeled_addrs:
+                suspected.append(_finding(
+                    "suspected", "suspected_address", safe_loc, val,
+                    surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                    evidence="Street-address-like pattern requires manual confirmation.",
+                    reveal=reveal,
+                ))
+
+        for match in _SUSPECTED_SECRET_RE.finditer(line):
+            val = match.group(1) or match.group(2) or ""
+            if not val or val.casefold() in _BENIGN_SECRET_VALUES or set(val) <= {"x", "X", "*", "0", ".", "-"}:
+                continue
+            if _CREDENTIAL_RE.search(val):
+                continue
+            if val.startswith(("$", "os.", "env.", "process.", "{", "<")):
+                continue
+            suspected.append(_finding(
+                "suspected", "suspected_secret", safe_loc, val,
+                surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
+                evidence="Secret-like assignment requires manual confirmation.",
+                reveal=reveal,
+            ))
+
+    return confirmed, suspected, benign
+
+
+def scan_text(
+    text: str,
+    *,
+    label: str = "text",
+    surface: str = "publication-text",
+    exposure: str = "current",
+    config: dict | None = None,
+    reveal: bool = False,
+) -> dict:
+    """Scan PR descriptions, issue bodies, review comments, release notes or arbitrary text."""
+    cfg = config or {"private_terms": [], "allowed_emails": set(), "allowed_domains": set()}
+    confirmed, suspected, benign = _scan_lines(
+        text, location=label, surface=surface, exposure=exposure, config=cfg, reveal=reveal
+    )
+    return {
+        "mode": "read-only",
+        "surface": surface,
+        "confirmed": confirmed,
+        "suspected": suspected,
+        "benign_count": len(benign),
+        "coverage": {"scanned": [_sanitize_label(label, cfg, reveal=reveal)], "skipped": [], "unavailable": []},
+    }
+
+
+def scan_files(
+    project: Path,
+    *,
+    scope: str = ".",
+    config: dict | None = None,
+    reveal: bool = False,
+) -> dict:
+    """Scan regular project files and filenames inside the approved project boundary."""
+    root = Path(project).absolute()
+    target = _safe_project_path(root, scope)
+    if not target.is_dir():
+        raise ValueError("Scan scope must be an existing directory inside the project.")
+    cfg = config if config is not None else load_private_config(root)
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    benign: list[dict] = []
+    scanned: list[str] = []
+    skipped: list[dict] = []
+
+    for folder, dirs, filenames in os.walk(target):
+        current = Path(folder)
+        kept = []
+        for name in sorted(dirs):
+            child = current / name
+            rel_dir = child.relative_to(root).as_posix()
+            safe_dir = _sanitize_label(rel_dir, cfg, reveal=reveal)
+            if name in SKIP_DIRS:
+                if name not in {".git", ".star-code"}:
+                    skipped.append({"path": safe_dir, "reason": "excluded-directory"})
+                continue
+            if child.is_symlink():
+                skipped.append({"path": safe_dir, "reason": "symlink"})
+                continue
+            kept.append(name)
+        dirs[:] = kept
+
+        for filename in sorted(filenames):
+            path = current / filename
+            rel = path.relative_to(root).as_posix()
+            safe_rel = _sanitize_label(rel, cfg, reveal=reveal)
+            if path.is_symlink():
+                skipped.append({"path": safe_rel, "reason": "symlink"})
+                continue
+            try:
+                info = path.lstat()
+            except OSError as exc:
+                skipped.append({"path": safe_rel, "reason": f"unreadable: {_os_error_reason(exc)}"})
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                skipped.append({"path": safe_rel, "reason": "non-regular"})
+                continue
+            confirmed.extend(check_sensitive_filename(rel, cfg, surface="files", exposure="current", reveal=reveal))
+            if info.st_size > MAX_SCAN_BYTES:
+                skipped.append({"path": safe_rel, "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
+                continue
+            try:
+                raw = path.read_bytes()
+            except OSError as exc:
+                skipped.append({"path": safe_rel, "reason": f"unreadable: {_os_error_reason(exc)}"})
+                continue
+            if b"\x00" in raw:
+                skipped.append({"path": safe_rel, "reason": "binary"})
+                continue
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                skipped.append({"path": safe_rel, "reason": "non-utf8"})
+                continue
+            scanned.append(safe_rel)
+            c, s, b = _scan_lines(text, location=rel, surface="files", exposure="current", config=cfg, reveal=reveal)
+            confirmed.extend(c)
+            suspected.extend(s)
+            benign.extend(b)
+
+    return {
+        "mode": "read-only",
+        "surface": "files",
+        "confirmed": confirmed,
+        "suspected": suspected,
+        "benign_count": len(benign),
+        "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": []},
+    }
+
+
+def _run_git(project: Path, args: list[str]) -> tuple[int, str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_STRIP_ENV}
+    env["GIT_CEILING_DIRECTORIES"] = str(project.absolute().parent)
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        reason = _os_error_reason(exc) if isinstance(exc, OSError) else type(exc).__name__
+        return 127, "", reason
+
+
+def _is_git_repo(project: Path) -> bool:
+    code, out, _ = _run_git(project, ["rev-parse", "--show-toplevel"])
+    if code != 0 or not out.strip():
+        return False
+    return Path(out.strip()).resolve() == project.resolve()
+
+
+def _validate_ref_arg(ref: str, name: str) -> str:
+    if not isinstance(ref, str) or not ref.strip() or ref.startswith("-") or "\x00" in ref:
+        raise ValueError(f"Invalid Git ref for {name}: must not be empty or start with '-'.")
+    return ref
+
+
+def _parse_unified_added_lines(diff_text: str, cfg: dict, *, reveal: bool) -> tuple[dict[str, list[str]], list[dict]]:
+    """Extract added lines per target path from a quotepath=false, noprefix=false unified=0 Git diff."""
+    added_lines: dict[str, list[str]] = {}
+    binary_skipped: list[dict] = []
+    current_file: str | None = None
+    for line in diff_text.splitlines():
+        if line.startswith("diff --git "):
+            current_file = None
+        elif line.startswith("Binary files ") and line.endswith(" differ"):
+            m = re.search(r" and b/(.+) differ$", line)
+            bpath = m.group(1) if m else "binary-diff"
+            binary_skipped.append({"path": _sanitize_label(bpath, cfg, reveal=reveal), "reason": "binary-diff"})
+        elif line.startswith("+++ "):
+            target = line[4:]
+            if target == "/dev/null":
+                current_file = None
+            elif target.startswith("b/"):
+                current_file = target[2:]
+                added_lines.setdefault(current_file, [])
+            else:
+                current_file = target
+                added_lines.setdefault(current_file, [])
+        elif line.startswith("+") and not line.startswith("+++") and current_file is not None:
+            added_lines.setdefault(current_file, []).append(line[1:])
+    return added_lines, binary_skipped
+
+
+def scan_staged(
+    project: Path,
+    *,
+    config: dict | None = None,
+    reveal: bool = False,
+) -> dict:
+    """Scan staged Git filenames and added diff lines before committing."""
+    root = Path(project).absolute()
+    cfg = config if config is not None else load_private_config(root)
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    benign: list[dict] = []
+    scanned: list[str] = []
+    skipped: list[dict] = []
+    unavailable: list[dict] = []
+
+    if not _is_git_repo(root):
+        unavailable.append({"surface": "staged", "reason": "Target directory is not a Git repository or git is unavailable."})
+        return {
+            "mode": "read-only",
+            "surface": "staged",
+            "confirmed": confirmed,
+            "suspected": suspected,
+            "benign_count": 0,
+            "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+        }
+
+    code, names_out, err = _run_git(root, ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "-z"])
+    if code != 0:
+        unavailable.append({"surface": "staged", "reason": err.strip() or "git diff --cached failed"})
+        return {
+            "mode": "read-only",
+            "surface": "staged",
+            "confirmed": confirmed,
+            "suspected": suspected,
+            "benign_count": 0,
+            "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+        }
+
+    staged_files = [item for item in names_out.split("\x00") if item]
+    for rel in staged_files:
+        scanned.append(_sanitize_label(rel, cfg, reveal=reveal))
+        confirmed.extend(check_sensitive_filename(rel, cfg, surface="staged", exposure="current", reveal=reveal))
+
+    code, diff_out, err = _run_git(
+        root,
+        [
+            "-c", "core.quotepath=false",
+            "-c", "diff.noprefix=false",
+            "-c", "diff.mnemonicPrefix=false",
+            "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff",
+        ],
+    )
+    if code != 0:
+        unavailable.append({"surface": "staged-diff", "reason": err.strip() or "git diff --cached failed"})
+    else:
+        added_lines, bin_skipped = _parse_unified_added_lines(diff_out, cfg, reveal=reveal)
+        skipped.extend(bin_skipped)
+        for rel, lines in added_lines.items():
+            c, s, b = _scan_lines(
+                "\n".join(lines), location=rel, surface="staged", exposure="current", config=cfg, reveal=reveal
+            )
+            confirmed.extend(c)
+            suspected.extend(s)
+            benign.extend(b)
+
+    return {
+        "mode": "read-only",
+        "surface": "staged",
+        "confirmed": confirmed,
+        "suspected": suspected,
+        "benign_count": len(benign),
+        "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+    }
+
+
+def _check_identity_field(
+    name: str,
+    email: str,
+    *,
+    role: str,
+    location: str,
+    exposure: str,
+    config: dict,
+    reveal: bool,
+    commit: str | None = None,
+    ref: str | None = None,
+) -> tuple[list[dict], list[dict]]:
+    confirmed: list[dict] = []
+    benign: list[dict] = []
+    allowed_emails = config.get("allowed_emails", set())
+    allowed_domains = config.get("allowed_domains", set())
+    private_terms = [(term, _folded(term)) for term in config.get("private_terms", [])]
+
+    if not name.strip() or not email.strip():
+        confirmed.append(_finding(
+            "confirmed", "git_identity_missing", location, f"{role}:missing",
+            surface="git", exposure=exposure, config=config, commit=commit, ref=ref,
+            evidence=f"Git {role} name or email is unset or empty.",
+            reveal=False,
+        ))
+        return confirmed, benign
+
+    folded_pair = _folded(f"{name} <{email}>")
+    for raw_term, key in private_terms:
+        if key in folded_pair:
+            confirmed.append(_finding(
+                "confirmed", "private_term", location, raw_term,
+                surface="git", exposure=exposure, config=config, commit=commit, ref=ref,
+                evidence=f"Git {role} identity matched a configured local private term.",
+                reveal=reveal,
+            ))
+
+    # Catch personal emails or credentials placed inside the Git name field itself.
+    for match in _EMAIL_RE.finditer(name):
+        addr = match.group(1)
+        dom = addr.casefold().partition("@")[2]
+        if not is_safe_noreply_email(addr, allowed_emails) and not is_synthetic_email(addr) and dom not in allowed_domains:
+            confirmed.append(_finding(
+                "confirmed", "git_identity_email", location, addr,
+                surface="git", exposure=exposure, config=config, commit=commit, ref=ref,
+                evidence=f"Git {role} name contains a non-noreply email address.",
+                reveal=reveal,
+            ))
+    for match in _CREDENTIAL_RE.finditer(name):
+        confirmed.append(_finding(
+            "confirmed", "credential", location, match.group(0),
+            surface="git", exposure=exposure, config=config, commit=commit, ref=ref,
+            evidence=f"Git {role} name contains a credential pattern.",
+            reveal=reveal,
+        ))
+
+    if is_safe_noreply_email(email, allowed_emails):
+        benign.append({
+            "category": "git_identity",
+            "location": _sanitize_label(location, config, reveal=reveal),
+            "reason": "safe-noreply-or-allowed",
+            "redacted": redact_value(email, "git_identity"),
+        })
+    else:
+        confirmed.append(_finding(
+            "confirmed", "git_identity_email", location, email,
+            surface="git", exposure=exposure, config=config, commit=commit, ref=ref,
+            evidence=f"Git {role} email is not a privacy-safe noreply or explicitly allowed identity.",
+            reveal=reveal,
+        ))
+    return confirmed, benign
+
+
+def _scan_commit_diffs(
+    root: Path,
+    rev_args: list[str],
+    head_id: str | None,
+    cfg: dict,
+    *,
+    reveal: bool,
+) -> tuple[list[dict], list[dict], list[dict], list[dict], list[dict], int]:
+    """Scan added/renamed filenames and added diff lines across reachable commits."""
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    benign: list[dict] = []
+    skipped: list[dict] = []
+    unavailable: list[dict] = []
+    commits_scanned = 0
+
+    code, sha_out, err = _run_git(root, ["rev-list", *rev_args])
+    if code != 0:
+        unavailable.append({"surface": "git-history-diffs", "reason": err.strip() or "git rev-list failed"})
+        return confirmed, suspected, benign, skipped, unavailable, 0
+
+    shas = [s.strip() for s in sha_out.splitlines() if s.strip()]
+    total_bytes = 0
+    for sha in shas:
+        exposure = "current" if head_id and sha == head_id else "historical"
+        short_sha = sha[:12]
+        code_d, diff_out, err_d = _run_git(
+            root,
+            [
+                "-c", "core.quotepath=false",
+                "-c", "diff.noprefix=false",
+                "-c", "diff.mnemonicPrefix=false",
+                "diff-tree", "--root", "-r", "-p", "--unified=0", "--no-color", "--no-ext-diff",
+                "--diff-filter=AMCR", "--format=", sha,
+            ],
+        )
+        if code_d != 0:
+            unavailable.append({"surface": f"git-diff:{short_sha}", "reason": err_d.strip() or "git diff-tree failed"})
+            continue
+        encoded_len = len(diff_out.encode("utf-8", errors="replace"))
+        total_bytes += encoded_len
+        if total_bytes > MAX_HISTORY_DIFF_BYTES:
+            unavailable.append({
+                "surface": f"git-diff:{short_sha}",
+                "reason": f"Historical diff scan exceeded {MAX_HISTORY_DIFF_BYTES}-byte safety budget.",
+            })
+            break
+        commits_scanned += 1
+        code_fn, names_out, _ = _run_git(
+            root,
+            ["-c", "core.quotepath=false", "diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "-z", "--diff-filter=AMCR", sha],
+        )
+        seen_paths = set()
+        if code_fn == 0:
+            for rel in (item for item in names_out.split("\x00") if item):
+                seen_paths.add(rel)
+                confirmed.extend(check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha))
+        added_lines, bin_skipped = _parse_unified_added_lines(diff_out, cfg, reveal=reveal)
+        for item in bin_skipped:
+            skipped.append({"path": f"git:{short_sha}:{item['path']}", "reason": item["reason"]})
+        for rel, lines in added_lines.items():
+            loc = f"git:commit:{short_sha}:{rel}"
+            if rel not in seen_paths:
+                confirmed.extend(check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha))
+            joined = "\n".join(lines)
+            if len(joined.encode("utf-8", errors="replace")) > MAX_SCAN_BYTES:
+                skipped.append({"path": _sanitize_label(loc, cfg, reveal=reveal), "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
+                continue
+            c, s, b = _scan_lines(
+                joined, location=loc, surface="git-history", exposure=exposure, config=cfg, reveal=reveal, commit=sha
+            )
+            confirmed.extend(c)
+            suspected.extend(s)
+            benign.extend(b)
+    return confirmed, suspected, benign, skipped, unavailable, commits_scanned
+
+
+def scan_git(
+    project: Path,
+    *,
+    config: dict | None = None,
+    reveal: bool = False,
+    base_ref: str | None = None,
+    target_ref: str = "HEAD",
+    check_history: bool = True,
+) -> dict:
+    """Audit Git config/env identity, refs/tags, author & committer metadata, messages, trailers, and reachable history diffs."""
+    root = Path(project).absolute()
+    cfg = config if config is not None else load_private_config(root)
+    if base_ref is not None:
+        _validate_ref_arg(base_ref, "base_ref")
+    _validate_ref_arg(target_ref, "target_ref")
+
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    benign: list[dict] = []
+    scanned: list[str] = []
+    skipped: list[dict] = []
+    unavailable: list[dict] = []
+
+    if not _is_git_repo(root):
+        unavailable.append({"surface": "git", "reason": "Target directory is not a Git repository or git is unavailable."})
+        return {
+            "mode": "read-only",
+            "surface": "git",
+            "confirmed": confirmed,
+            "suspected": suspected,
+            "benign_count": 0,
+            "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+        }
+
+    # 1. Effective Git user.name / user.email configuration + ambient GIT_* identity overrides
+    code_n, name_out, err_n = _run_git(root, ["config", "--get", "user.name"])
+    code_e, email_out, err_e = _run_git(root, ["config", "--get", "user.email"])
+    if code_n not in (0, 1) or code_e not in (0, 1):
+        unavailable.append({"surface": "git-config", "reason": (err_n or err_e).strip() or "git config failed"})
+    else:
+        scanned.append("git:config:user")
+        c, b = _check_identity_field(
+            name_out.strip(), email_out.strip(), role="config",
+            location="git:config", exposure="current", config=cfg, reveal=reveal
+        )
+        confirmed.extend(c)
+        benign.extend(b)
+
+    for role, env_n, env_e in (
+        ("env-author", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"),
+        ("env-committer", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"),
+    ):
+        if os.environ.get(env_n) or os.environ.get(env_e):
+            scanned.append(f"git:{role}")
+            c_env, b_env = _check_identity_field(
+                os.environ.get(env_n, name_out.strip()),
+                os.environ.get(env_e, email_out.strip()),
+                role=role, location=f"git:{role}", exposure="current", config=cfg, reveal=reveal,
+            )
+            confirmed.extend(c_env)
+            benign.extend(b_env)
+
+    # 2. Local branches, tags, and annotated taggers/messages
+    code_r, refs_out, err_r = _run_git(
+        root,
+        ["for-each-ref", "--format=%(refname:short)%1f%(objecttype)%1f%(taggername)%1f%(taggeremail)%1f%(contents)%00", "refs/heads", "refs/tags"],
+    )
+    if code_r != 0:
+        unavailable.append({"surface": "git-refs", "reason": err_r.strip() or "git for-each-ref failed"})
+    else:
+        scanned.append("git:refs")
+        for rec in refs_out.split("\x00"):
+            rec = rec.lstrip("\n")
+            if not rec.strip():
+                continue
+            parts = rec.split("\x1f", 4)
+            ref_name = parts[0]
+            obj_type = parts[1] if len(parts) > 1 else ""
+            tagger_name = parts[2] if len(parts) > 2 else ""
+            tagger_email = (parts[3] if len(parts) > 3 else "").strip().lstrip("<").rstrip(">")
+            tag_contents = parts[4] if len(parts) > 4 else ""
+            c, s, b = _scan_lines(
+                ref_name, location=f"git:ref:{ref_name}", surface="git", exposure="current",
+                config=cfg, reveal=reveal, ref=ref_name,
+            )
+            confirmed.extend(c)
+            suspected.extend(s)
+            benign.extend(b)
+            if obj_type == "tag":
+                if tagger_name or tagger_email:
+                    c_t, b_t = _check_identity_field(
+                        tagger_name, tagger_email, role="tagger",
+                        location=f"git:tag:{ref_name}:tagger", exposure="current",
+                        config=cfg, reveal=reveal, ref=ref_name,
+                    )
+                    confirmed.extend(c_t)
+                    benign.extend(b_t)
+                if tag_contents.strip():
+                    c_m, s_m, b_m = _scan_lines(
+                        tag_contents, location=f"git:tag:{ref_name}:message", surface="git",
+                        exposure="current", config=cfg, reveal=reveal, ref=ref_name,
+                    )
+                    confirmed.extend(c_m)
+                    suspected.extend(s_m)
+                    benign.extend(b_m)
+
+    # 3. Commits (author, committer, subject, body, trailers, and historical added diffs/filenames)
+    code_head, head_sha, _ = _run_git(root, ["rev-parse", "--verify", "HEAD"])
+    head_id = head_sha.strip() if code_head == 0 and head_sha.strip() else None
+    code_any, any_sha, _ = _run_git(root, ["rev-list", "--all", "-n", "1"])
+    has_commits = bool(head_id) or (code_any == 0 and bool(any_sha.strip()))
+
+    if has_commits:
+        if base_ref:
+            rev_args = [f"{base_ref}..{target_ref}"]
+        elif check_history:
+            rev_args = ["--all"]
+        else:
+            rev_args = ["-n", "1", target_ref]
+
+        fmt = "%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%s%x1f%b"
+        code_l, log_out, err_l = _run_git(root, ["log", "-z", f"--format={fmt}", *rev_args])
+        if code_l != 0:
+            unavailable.append({"surface": "git-history", "reason": err_l.strip() or "git log failed"})
+        else:
+            records = [rec for rec in log_out.split("\x00") if rec]
+            scanned.append(f"git:commits:{len(records)}")
+            for rec in records:
+                parts = rec.split("\x1f", 6)
+                if len(parts) < 7:
+                    continue
+                sha, an, ae, cn, ce, subject, body = parts
+                exposure = "current" if head_id and sha == head_id else "historical"
+                short_sha = sha[:12]
+                loc = f"git:commit:{short_sha}"
+
+                c_a, b_a = _check_identity_field(
+                    an, ae, role="author", location=f"{loc}:author",
+                    exposure=exposure, config=cfg, reveal=reveal, commit=sha
+                )
+                c_c, b_c = _check_identity_field(
+                    cn, ce, role="committer", location=f"{loc}:committer",
+                    exposure=exposure, config=cfg, reveal=reveal, commit=sha
+                )
+                confirmed.extend(c_a)
+                confirmed.extend(c_c)
+                benign.extend(b_a)
+                benign.extend(b_c)
+
+                full_msg = subject + ("\n" + body if body else "")
+                for trailer in _TRAILER_EMAIL_RE.finditer(full_msg):
+                    t_key, t_name, t_email = trailer.group(1), trailer.group(2), trailer.group(3)
+                    c_t, b_t = _check_identity_field(
+                        t_name, t_email, role=f"trailer:{t_key}", location=f"{loc}:trailer",
+                        exposure=exposure, config=cfg, reveal=reveal, commit=sha
+                    )
+                    confirmed.extend(c_t)
+                    benign.extend(b_t)
+
+                stripped_msg = _TRAILER_EMAIL_RE.sub("", full_msg)
+                c_m, s_m, b_m = _scan_lines(
+                    stripped_msg, location=f"{loc}:message", surface="git",
+                    exposure=exposure, config=cfg, reveal=reveal, commit=sha
+                )
+                confirmed.extend(c_m)
+                suspected.extend(s_m)
+                benign.extend(b_m)
+
+        # Also scan historical committed filenames & added diff lines so deleted files in history are caught!
+        if check_history or base_ref:
+            c_d, s_d, b_d, sk_d, un_d, diff_count = _scan_commit_diffs(root, rev_args, head_id, cfg, reveal=reveal)
+            confirmed.extend(c_d)
+            suspected.extend(s_d)
+            benign.extend(b_d)
+            skipped.extend(sk_d)
+            unavailable.extend(un_d)
+            scanned.append(f"git:commit-diffs:{diff_count}")
+    else:
+        scanned.append("git:commits:0")
+
+    return {
+        "mode": "read-only",
+        "surface": "git",
+        "head": head_id,
+        "confirmed": confirmed,
+        "suspected": suspected,
+        "benign_count": len(benign),
+        "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+    }
+
+
+def scan_archive(
+    archive_path: Path,
+    *,
+    config: dict | None = None,
+    reveal: bool = False,
+) -> dict:
+    """Scan ZIP archive comments, member names, member comments and UTF-8 member contents with streaming ZIP-bomb caps."""
+    path = Path(archive_path)
+    cfg = config or {"private_terms": [], "allowed_emails": set(), "allowed_domains": set()}
+    safe_archive_name = _sanitize_label(path.name, cfg, reveal=reveal)
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    benign: list[dict] = []
+    scanned: list[str] = []
+    skipped: list[dict] = []
+    unavailable: list[dict] = []
+
+    if path.is_symlink() or not path.is_file():
+        unavailable.append({"surface": "archive", "reason": f"Archive is missing or linked: {safe_archive_name}"})
+        return {
+            "mode": "read-only",
+            "surface": "archive",
+            "confirmed": confirmed,
+            "suspected": suspected,
+            "benign_count": 0,
+            "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+        }
+
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            if zf.comment:
+                text = zf.comment.decode("utf-8", errors="replace")
+                c, s, b = _scan_lines(text, location=f"{safe_archive_name}:comment", surface="archive",
+                                      exposure="current", config=cfg, reveal=reveal)
+                confirmed.extend(c)
+                suspected.extend(s)
+                benign.extend(b)
+            infos = zf.infolist()
+            if len(infos) > MAX_ARCHIVE_MEMBERS:
+                unavailable.append({
+                    "surface": "archive",
+                    "reason": f"Archive {safe_archive_name} exceeds maximum member limit ({MAX_ARCHIVE_MEMBERS}).",
+                })
+                return {
+                    "mode": "read-only",
+                    "surface": "archive",
+                    "confirmed": confirmed,
+                    "suspected": suspected,
+                    "benign_count": len(benign),
+                    "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+                }
+            total_uncompressed = 0
+            for info in infos:
+                member_loc = f"{safe_archive_name}!{info.filename}"
+                safe_member_loc = _sanitize_label(member_loc, cfg, reveal=reveal)
+                confirmed.extend(check_sensitive_filename(info.filename, cfg, surface="archive", exposure="current", reveal=reveal))
+                if info.comment:
+                    ctext = info.comment.decode("utf-8", errors="replace")
+                    c, s, b = _scan_lines(ctext, location=f"{safe_member_loc}:comment", surface="archive",
+                                          exposure="current", config=cfg, reveal=reveal)
+                    confirmed.extend(c)
+                    suspected.extend(s)
+                    benign.extend(b)
+                if info.is_dir():
+                    continue
+                # Stream bounded bytes rather than trusting spoofable ZIP header file_size.
+                with zf.open(info, "r") as member_stream:
+                    raw = member_stream.read(MAX_SCAN_BYTES + 1)
+                total_uncompressed += len(raw)
+                if total_uncompressed > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                    unavailable.append({
+                        "surface": "archive",
+                        "reason": f"Archive {safe_archive_name} exceeded cumulative uncompressed scan cap ({MAX_ARCHIVE_UNCOMPRESSED_BYTES} bytes).",
+                    })
+                    break
+                if len(raw) > MAX_SCAN_BYTES:
+                    skipped.append({"path": safe_member_loc, "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
+                    continue
+                if b"\x00" in raw:
+                    skipped.append({"path": safe_member_loc, "reason": "binary"})
+                    continue
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    skipped.append({"path": safe_member_loc, "reason": "non-utf8"})
+                    continue
+                scanned.append(safe_member_loc)
+                c, s, b = _scan_lines(text, location=safe_member_loc, surface="archive",
+                                      exposure="current", config=cfg, reveal=reveal)
+                confirmed.extend(c)
+                suspected.extend(s)
+                benign.extend(b)
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        reason = _os_error_reason(exc) if isinstance(exc, OSError) else str(exc)
+        unavailable.append({"surface": "archive", "reason": f"Could not inspect archive {safe_archive_name}: {reason}"})
+
+    return {
+        "mode": "read-only",
+        "surface": "archive",
+        "confirmed": confirmed,
+        "suspected": suspected,
+        "benign_count": len(benign),
+        "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": unavailable},
+    }
+
+
+def _disclosure_covers(finding: dict, destination: str | None, disclosures: list[dict] | tuple[dict, ...]) -> bool:
+    """Require an exact destination, category, redacted fingerprint, and (if specified) location match."""
+    if not destination or not disclosures:
+        return False
+    for entry in disclosures:
+        if (
+            entry.get("status", "active") == "active"
+            and entry.get("destination") == destination
+            and entry.get("category") == finding.get("category")
+            and entry.get("redacted")
+            and entry.get("redacted") == finding.get("redacted")
+            and (not entry.get("location") or entry.get("location") == finding.get("location"))
+        ):
+            return True
+    return False
+
+
+def gate_publication(
+    project: Path,
+    *,
+    scope: str = ".",
+    revision: str | None = None,
+    destination: str | None = None,
+    check_files: bool = True,
+    check_staged: bool = False,
+    check_git: bool = True,
+    check_history: bool = True,
+    require_git: bool = False,
+    base_ref: str | None = None,
+    target_ref: str = "HEAD",
+    text_inputs: tuple[tuple[str, str], ...] | list[tuple[str, str]] = (),
+    archive_paths: tuple[Path, ...] | list[Path] = (),
+    extra_terms: tuple[str, ...] | list[str] = (),
+    reveal: bool = False,
+    disclosures: tuple[dict, ...] | list[dict] = (),
+) -> dict:
+    """Run the fail-closed local privacy publication gate for the exact target revision/artifacts."""
+    root = Path(project).absolute()
+    cfg = load_private_config(root, extra_terms=extra_terms)
+    confirmed: list[dict] = []
+    suspected: list[dict] = []
+    approved_disclosures: list[dict] = []
+    benign_count = 0
+    scanned: list[str] = []
+    skipped: list[dict] = []
+    unavailable: list[dict] = []
+    detected_rev = revision
+
+    def merge(report: dict) -> None:
+        nonlocal benign_count
+        for item in report["confirmed"]:
+            if _disclosure_covers(item, destination, disclosures):
+                approved_disclosures.append({**item, "approved_destination": destination})
+            else:
+                confirmed.append(item)
+        suspected.extend(report["suspected"])
+        benign_count += report.get("benign_count", 0)
+        cov = report["coverage"]
+        scanned.extend(cov["scanned"])
+        skipped.extend(cov["skipped"])
+        unavailable.extend(cov["unavailable"])
+
+    if check_files:
+        merge(scan_files(root, scope=scope, config=cfg, reveal=reveal))
+
+    has_git_dir = (root / ".git").exists()
+    if check_staged:
+        if has_git_dir or require_git:
+            merge(scan_staged(root, config=cfg, reveal=reveal))
+        else:
+            unavailable.append({"surface": "staged", "reason": "No Git repository found for staged check."})
+
+    if check_git:
+        if has_git_dir or require_git:
+            git_rep = scan_git(
+                root, config=cfg, reveal=reveal,
+                base_ref=base_ref, target_ref=target_ref, check_history=check_history,
+            )
+            if detected_rev is None and git_rep.get("head"):
+                detected_rev = git_rep["head"]
+            merge(git_rep)
+        else:
+            skipped.append({"path": ".git", "reason": "not-a-git-repository"})
+
+    for label, body in text_inputs:
+        merge(scan_text(body, label=label, surface="publication-text", exposure="current", config=cfg, reveal=reveal))
+
+    for archive in archive_paths:
+        merge(scan_archive(Path(archive), config=cfg, reveal=reveal))
+
+    if confirmed:
+        decision = "blocked-incident"
+        ok = False
+        incident_required = True
+        next_steps = [
+            "Pause ongoing work and outward publication for this project immediately.",
+            "Record a redacted incident via `workflow privacy-incident` without storing raw sensitive values.",
+            "Notify the owner privately in plain English with affected paths/refs/commits, current vs historical status, and remediation options.",
+            "Do not silently delete files or rewrite Git history; wait for explicit owner direction and re-verify before resuming.",
+        ]
+    elif unavailable:
+        decision = "held"
+        ok = False
+        incident_required = False
+        next_steps = [
+            "Hold the affected outward publication until unavailable privacy checks can run.",
+            "Inspect coverage.unavailable, resolve the missing tool or input, and re-run `privacy gate`.",
+        ]
+    elif suspected:
+        decision = "held-review"
+        ok = False
+        incident_required = False
+        next_steps = [
+            "Investigate suspected matches locally and privately without declaring a project-wide breach.",
+            "Confirm whether each match is benign or a real personal detail before proceeding with outward publication.",
+        ]
+    else:
+        decision = "allowed"
+        ok = True
+        incident_required = False
+        next_steps = [
+            "All executed local privacy checks passed for the stated scope; verify any skipped surfaces before publishing.",
+        ]
+
+    return {
+        "mode": "read-only",
+        "decision": decision,
+        "ok": ok,
+        "incident_required": incident_required,
+        "repository": _sanitize_label(root.name, cfg, reveal=reveal),
+        "scope": _sanitize_label(scope, cfg, reveal=reveal),
+        "revision": detected_rev or "working-tree",
+        "destination": destination,
+        "policy_digest": policy_digest(),
+        "private_config_loaded": cfg["loaded"],
+        "config_warnings": cfg["warnings"],
+        "summary": {
+            "confirmed": len(confirmed),
+            "suspected": len(suspected),
+            "approved_disclosures": len(approved_disclosures),
+            "benign": benign_count,
+            "scanned": len(scanned),
+            "skipped": len(skipped),
+            "unavailable": len(unavailable),
+        },
+        "confirmed": confirmed,
+        "suspected": suspected,
+        "approved_disclosures": approved_disclosures,
+        "coverage": {
+            "scanned": scanned,
+            "skipped": skipped,
+            "unavailable": unavailable,
+        },
+        "limitations": list(DEFAULT_LIMITATIONS),
+        "host_data_note": HOST_DATA_NOTE,
+        "recommended_next_steps": next_steps,
+    }

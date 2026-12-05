@@ -292,7 +292,7 @@ def _fetch_official_bytes(url: str, max_bytes: int, catalog_dir: Path | None = N
         raise ReleaseError(f"Refusing non-official release source: {url}")
     allow_cdn = url.startswith(OFFICIAL_GITHUB_PREFIX)
     opener = urllib.request.build_opener(_OfficialRedirect(allow_github_cdn=allow_cdn))
-    request = urllib.request.Request(url, headers={"User-Agent": "StarCode-ReleaseCheck/0.2"})
+    request = urllib.request.Request(url, headers={"User-Agent": "StarCode-ReleaseCheck/0.3"})
     with opener.open(request, timeout=20) as response:
         final_url = response.geturl()
         if not (
@@ -345,12 +345,36 @@ def load_catalog(catalog: str | Path | None = None) -> tuple[dict, Path | None]:
     return data, catalog_dir
 
 
+PRE_V03_PRIVACY_NOTE = (
+    "Older release prior to v0.3: does not include the mandatory Code Privacy foundation, "
+    "local privacy scanner, or project-wide privacy incident pause."
+)
+
+
+def _known_limitations(entry: dict) -> list[str]:
+    notes = list(entry.get("known_limitations", []))
+    try:
+        if parse_version(entry["version"]) < parse_version("0.3.0") and PRE_V03_PRIVACY_NOTE not in notes:
+            notes.append(PRE_V03_PRIVACY_NOTE)
+    except ReleaseError:
+        pass
+    return notes
+
+
 def _project_data_state(project: Path) -> dict:
-    """Inspect existing project profile and workflow records without modifying them."""
+    """Inspect existing project profile, workflow and local privacy config without modifying them."""
     profile_db = project / ".star-code/profile.sqlite3"
     workflow_db = project / ".star-code/workflow.sqlite3"
-    state = {"has_profile": False, "has_workflow": False, "workflow_schema": 0, "digests": {}}
-    for key, path in (("profile", profile_db), ("workflow", workflow_db)):
+    privacy_cfg = project / ".star-code/privacy.json"
+    state = {
+        "has_profile": False,
+        "has_workflow": False,
+        "has_privacy_config": False,
+        "has_active_privacy_incident": False,
+        "workflow_schema": 0,
+        "digests": {},
+    }
+    for key, path in (("profile", profile_db), ("workflow", workflow_db), ("privacy_config", privacy_cfg)):
         if path.exists():
             _guard(path)
             if path.is_file():
@@ -358,6 +382,23 @@ def _project_data_state(project: Path) -> dict:
                 state["digests"][key] = _digest(path.read_bytes())
     if state["has_workflow"]:
         state["workflow_schema"] = 1
+        try:
+            from contextlib import closing
+            import sqlite3
+            with closing(sqlite3.connect(workflow_db.as_uri() + "?mode=ro", uri=True)) as conn:
+                row = conn.execute("SELECT body FROM workflow WHERE id = 1").fetchone()
+                if row:
+                    wf = json.loads(row[0])
+                    priv = wf.get("privacy", {}) if isinstance(wf, dict) else {}
+                    incidents = priv.get("incidents", [])
+                    if isinstance(incidents, list) and any(
+                        isinstance(i, dict) and i.get("status") == "active" for i in incidents
+                    ):
+                        state["has_active_privacy_incident"] = True
+                    elif isinstance(priv.get("incident"), dict) and priv["incident"].get("status") == "active":
+                        state["has_active_privacy_incident"] = True
+        except Exception:
+            pass
     return state
 
 
@@ -372,6 +413,8 @@ def _check_compatibility(entry: dict, adapter: str, data_state: dict) -> tuple[b
         max_wf = entry.get("max_workflow_schema", entry.get("schema_version", 1))
         if entry.get("workflow_schema_compatible") is False or max_wf < data_state["workflow_schema"]:
             reasons.append("Existing .star-code/workflow.sqlite3 records are incompatible with this older release.")
+        if data_state.get("has_active_privacy_incident") and parse_version(entry["version"]) < parse_version("0.3.0"):
+            reasons.append("Cannot downgrade to a pre-v0.3 release while a Code Privacy incident pause is active.")
     if data_state["has_profile"] and entry.get("profile_schema_compatible") is False:
         reasons.append("Existing .star-code/profile.sqlite3 preferences are incompatible with this release.")
     return (len(reasons) == 0), reasons
@@ -615,7 +658,7 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
         "latest_display": _display_version(latest),
         "latest_date": latest.get("date", ""),
         "changelog": latest.get("changelog", []),
-        "known_limitations": latest.get("known_limitations", []),
+        "known_limitations": _known_limitations(latest),
         "capabilities": inst["capabilities"],
         "next_step": (
             "No newer compatible official release is listed."
@@ -681,7 +724,7 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
                 "is_installed": direction == "current",
                 "is_latest": entry["version"] == latest_v,
                 "changelog": entry.get("changelog", []),
-                "known_limitations": entry.get("known_limitations", []),
+                "known_limitations": _known_limitations(entry),
             })
         else:
             incompatible.append({
@@ -879,7 +922,7 @@ def change_version(
             "target_version": entry["version"],
             "message": f"Held version change to {entry['version']} because this project or environment is incompatible.",
             "reasons": reasons,
-            "known_limitations": entry.get("known_limitations", []),
+            "known_limitations": _known_limitations(entry),
         }
 
     chosen_v = entry["version"]
@@ -996,11 +1039,12 @@ def change_version(
                 "removed": removed,
                 "merged": merged,
                 "changelog": entry.get("changelog", []),
-                "known_limitations": entry.get("known_limitations", []),
+                "known_limitations": _known_limitations(entry),
                 "preserves": [
                     "user project files",
                     ".star-code/profile.sqlite3",
                     ".star-code/workflow.sqlite3",
+                    ".star-code/privacy.json",
                     "unrelated plugins and global settings",
                 ],
                 "restart_note": RESTART_NOTES.get(adapter_name, RESTART_NOTES["manual"]),
@@ -1032,11 +1076,11 @@ def change_version(
                     **preview,
                 }
 
-            # Snapshot every managed file, merged file, and receipt BEFORE writing a single byte.
+            # Snapshot every managed file, merged file, private data digest, and receipt INSIDE the lock BEFORE writing.
             backup_receipt = receipt_bytes_now
             backup_owned = {name: (project / name).read_bytes() for name in old_record["files"]}
-            backup_merged = {name: (project / name).read_bytes() for name in old_record.get("merged_files", {})}
-            pre_data_digests = dict(data_state["digests"])
+            backup_merged = {name: (project / name).read_bytes() for name in set(old_record.get("merged_files", {})) | set(new_merged)}
+            pre_data_digests = dict(_project_data_state(project)["digests"])
             created_dirs_now = []
             written_new_files = []
 
@@ -1122,7 +1166,7 @@ def change_version(
                 _verify_installed_activation(project, adapter_name, chosen_v, new_owned, new_merged)
                 post_data = _project_data_state(project)
                 if post_data["digests"] != pre_data_digests:
-                    raise ReleaseError("Project profile or workflow database changed unexpectedly during update.")
+                    raise ReleaseError("Project profile, workflow database or local privacy config changed unexpectedly during update.")
             except BaseException as exc:
                 # Full verified rollback to pre-change snapshot.
                 for name in written_new_files:

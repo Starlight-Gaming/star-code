@@ -12,7 +12,8 @@ import stat
 import sys
 
 BUNDLE = Path(__file__).resolve().parent
-FOUNDATIONS = ("code-bounds", "plain-english")
+_COMMAND_CONFIG = json.loads((BUNDLE / "shared" / "commands.json").read_text(encoding="utf-8"))
+FOUNDATIONS = tuple(_COMMAND_CONFIG.get("foundations", ("code-privacy", "code-bounds", "plain-english")))
 EXPERIENCE = ("never", "beginner", "intermediate", "experienced", "undisclosed")
 PROFILE_ID = 0x53545046
 QUESTIONS = {
@@ -161,8 +162,8 @@ def existing_stack(root):
 
 def supplied_answers(args):
     answers = {}
-    for key in ("goal", "platform", "experience", "language", "detail"):
-        value = getattr(args, key)
+    for key in ("goal", "platform", "experience", "language", "detail", "maps"):
+        value = getattr(args, key, None)
         if value is not None:
             if not value.strip():
                 raise ValueError("An answer is blank. Omit it or provide the intended choice.")
@@ -272,12 +273,13 @@ def onboarding(scope, changes, save=False, form=False, reuse_goal=False):
     if form:
         print(json.dumps({"profile": profile, "questions": questions, "foundations": list(FOUNDATIONS),
                           "welcome": welcome, "detail": detail(profile), "existing_stack": stack,
+                          "maps_enabled": profile.get("maps", "on") != "off",
                           "saved": save}, ensure_ascii=False))
         return
     if reuse_goal and known.get("goal") and all(key in known or (key == "language" and stack) for key in QUESTIONS):
         return profile
     print("Welcome to Star Code! Cross-Code is helping you get started.")
-    print("Code Bounds and Plain English are active.")
+    print("Code Privacy, Code Bounds and Plain English are active.")
     if profile.get("goal"):
         print("Your project goal:", profile["goal"])
     if reuse_goal and changes.get("goal") and changes["goal"] != profile.get("goal"):
@@ -314,16 +316,20 @@ def onboarding(scope, changes, save=False, form=False, reuse_goal=False):
         print("This is a preview. Add --save when you want to keep these choices.")
 
 
-def source_selection(scope, name, first, last):
+def source_selection(scope, name, first, last, *, project=None):
     if first < 1 or last < first:
         raise ValueError("Choose a range starting at line 1 or later, with the last line at or after the first.")
     path = safe_path(scope, name)
+    priv = _privacy_mod()
+    cfg = priv.load_private_config(project if project is not None else scope)
+    rel_for_check = path.relative_to(project).as_posix() if project is not None and path.is_relative_to(project) else name
     lowered = path.name.lower()
     if (lowered == ".env"
             or (lowered.startswith(".env.") and path.suffix.lower() not in {".example", ".sample", ".template"})
             or lowered in PRIVATE_FILENAMES
-            or path.suffix.lower() in PRIVATE_SUFFIXES):
-        raise ValueError("This file may contain private configuration or credentials. Select source code that is safe to display.")
+            or path.suffix.lower() in PRIVATE_SUFFIXES
+            or priv.check_sensitive_filename(rel_for_check, cfg, surface="explain")):
+        raise ValueError("This file may contain private configuration, identifiers or credentials. Select source code that is safe to display.")
     if not path.is_file():
         raise ValueError("Choose an existing regular source file in this scope.")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -334,7 +340,7 @@ def source_selection(scope, name, first, last):
         selected = []
         in_key = False
         for number, line in enumerate(source, 1):
-            if re.search(rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", line):
+            if re.search(rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----", line):
                 in_key = True
             if number >= first:
                 if in_key:
@@ -344,19 +350,28 @@ def source_selection(scope, name, first, last):
                 selected.append(line)
             if number == last:
                 break
-            if re.search(rb"-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", line):
+            if re.search(rb"-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----", line):
                 in_key = False
         if len(selected) != last - first + 1:
             raise ValueError("The selected range extends beyond the source file.")
     data = b"".join(selected)
     if b"\x00" in data:
         raise ValueError("Select text source rather than binary data.")
-    data.decode("utf-8")
+    decoded = data.decode("utf-8")
+    report = priv.scan_text(decoded, label=name, surface="explain", config=cfg, reveal=False)
+    blocked = [*report["confirmed"], *report["suspected"]]
+    if blocked:
+        categories = sorted({item["category"] for item in blocked})
+        raise ValueError(
+            "This selection contains sensitive, secret-like or personal information "
+            f"({', '.join(categories)}). Code Privacy redaction overrides verbatim display; "
+            "select a safe smaller range."
+        )
     return data
 
 
-def explain(scope, args):
-    data = source_selection(scope, args.file, args.first, args.last)
+def explain(scope, args, *, project=None):
+    data = source_selection(scope, args.file, args.first, args.last, project=project)
     prose = args.explanation
     if prose is not None and not prose.strip():
         raise ValueError("The supplied explanation is empty.")
@@ -422,7 +437,9 @@ def _describe_snippet(snippet_text):
     return correct, [*choices, "Skip for now"], detail_note
 
 
-def _pick_learning_snippet(scope, file_arg=None, first=None, last=None):
+def _pick_learning_snippet(scope, file_arg=None, first=None, last=None, *, project=None):
+    priv = _privacy_mod()
+    cfg = priv.load_private_config(project if project is not None else scope)
     if file_arg is not None:
         path = safe_path(scope, file_arg)
         if not path.is_file():
@@ -430,8 +447,8 @@ def _pick_learning_snippet(scope, file_arg=None, first=None, last=None):
         total = max(1, len(path.read_bytes().splitlines()))
         start = first if first is not None else 1
         end = last if last is not None else min(total, start + 11)
-        data = source_selection(scope, file_arg, start, end)
-        return Path(file_arg).as_posix(), start, end, data.decode("utf-8")
+        data = source_selection(scope, file_arg, start, end, project=project)
+        return priv._sanitize_label(Path(file_arg).as_posix(), cfg, reveal=False), start, end, data.decode("utf-8")
 
     preferred, secondary = [], []
     for folder, dirs, filenames in os.walk(scope):
@@ -467,17 +484,17 @@ def _pick_learning_snippet(scope, file_arg=None, first=None, last=None):
                 break
         end = min(len(lines), start + 7)
         try:
-            data = source_selection(scope, rel, start, end)
+            data = source_selection(scope, rel, start, end, project=project)
         except ValueError:
             continue
         text = data.decode("utf-8")
         if text.strip():
-            return rel, start, end, text
+            return priv._sanitize_label(rel, cfg, reveal=False), start, end, text
     return None
 
 
-def learn_challenge(scope, file_arg=None, first=None, last=None, guess=None, skip=False):
-    picked = _pick_learning_snippet(scope, file_arg, first, last)
+def learn_challenge(scope, file_arg=None, first=None, last=None, guess=None, skip=False, *, project=None):
+    picked = _pick_learning_snippet(scope, file_arg, first, last, project=project)
     if picked is None:
         return {
             "mode": "read-only",
@@ -558,8 +575,9 @@ def route(project, command, registry, args, profile=None):
         profile = profile_snapshot(project)
         if command == "ask" and args.request:
             profile.update(infer_choices(args.request))
-    print("Code Bounds and Plain English are active.")
+    print("Code Privacy, Code Bounds and Plain English are active.")
     print("Explanation preference: " + detail(profile) + ".")
+    print("Default API/Code maps: " + ("disabled for this project." if profile.get("maps") == "off" else "enabled (API_MAP.md and CODE_MAP.md)."))
     if profile.get("goal"):
         print("Project goal: " + profile["goal"])
     for field in ("platform", "language"):
@@ -582,13 +600,21 @@ def route(project, command, registry, args, profile=None):
     elif command != "ask" and registry[command] not in FOUNDATIONS:
         print("\n" + skill_body(registry[command]))
     elif command == "ask":
-        print("\nApply these two foundations to the request. Read the relevant specialist skill when its work is needed.")
+        print("\nApply these three foundations in order (starting with Code Privacy) to the request. Read the relevant specialist skill when its work is needed.")
 
 
 def _workflow_run(scope, command, payload=None):
-    sys.path.insert(0, str(BUNDLE))
+    if str(BUNDLE) not in sys.path:
+        sys.path.insert(0, str(BUNDLE))
     from shared.workflow import run
     return run(scope, command, payload)
+
+
+def _privacy_mod():
+    if str(BUNDLE) not in sys.path:
+        sys.path.insert(0, str(BUNDLE))
+    from shared import privacy
+    return privacy
 
 
 def _releases_mod():
@@ -752,10 +778,87 @@ def run_workflow_cli(scope, args):
             "sensitive": args.sensitive,
             "satisfied": args.satisfied or [],
         }
+        if getattr(args, "incident_assessment", False):
+            payload["incident_assessment"] = True
         result = _workflow_run(scope, "admit", payload)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 3 if result["decision"] == "held" else 0
-    if action == "grant":
+    if action == "privacy-init":
+        priv = _privacy_mod()
+        payload = {
+            "kind": "privacy-init",
+            "expected_sequence": seq,
+            "owner": args.owner,
+            "policy_digest": args.policy_digest or priv.policy_digest(),
+            "revision": rev,
+        }
+        if args.update_policy:
+            payload["update_policy"] = True
+    elif action == "privacy-incident":
+        payload = {
+            "kind": "privacy-incident",
+            "expected_sequence": seq,
+            "category": args.category,
+            "scope": args.incident_scope,
+            "exposure": args.exposure,
+            "summary": args.summary,
+            "revision": rev,
+            "reporter": args.reporter,
+        }
+        if args.commit:
+            payload["commit"] = args.commit
+        if args.ref:
+            payload["ref"] = args.ref
+    elif action == "privacy-resolve":
+        payload = {
+            "kind": "privacy-resolve",
+            "expected_sequence": seq,
+            "source": "owner",
+            "decision": args.decision,
+            "remediation": args.remediation,
+            "resume": bool(args.resume),
+        }
+        if args.verified_check:
+            payload["verified_check"] = args.verified_check
+        if args.incident_id:
+            payload["incident_id"] = args.incident_id
+        if args.all_incidents:
+            payload["all_incidents"] = True
+    elif action == "privacy-disclosure":
+        payload = {
+            "kind": "privacy-disclosure",
+            "expected_sequence": seq,
+            "source": "owner",
+            "decision": args.decision,
+            "destination": args.destination,
+            "category": args.category,
+            "redacted": args.redacted,
+        }
+        if args.location:
+            payload["location"] = args.location
+        if args.note:
+            payload["note"] = args.note
+    elif action == "privacy-disclosure-revoke":
+        payload = {
+            "kind": "privacy-disclosure-revoke",
+            "expected_sequence": seq,
+            "source": "owner",
+            "decision": args.decision,
+            "destination": args.destination,
+            "redacted": args.redacted,
+        }
+    elif action == "map-config":
+        payload = {
+            "kind": "map-config",
+            "expected_sequence": seq,
+        }
+        if args.enabled is not None:
+            payload["enabled"] = args.enabled == "on"
+            payload["source"] = "owner"
+            payload["decision"] = args.decision
+        if args.writer is not None:
+            payload["writer"] = None if args.writer == "" else args.writer
+    elif action == "grant":
         payload = {
             "kind": "grant",
             "expected_sequence": seq,
@@ -999,6 +1102,138 @@ def audit_shortcuts(scope):
     }
 
 
+def _read_extra_private_terms(enabled):
+    if not enabled:
+        return ()
+    return tuple(line.strip() for line in sys.stdin.read().splitlines() if line.strip())
+
+
+def _print_privacy_report(report, as_json=False):
+    if as_json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return
+    if "decision" in report:
+        print(f"Code Privacy gate: {report['decision']} (repository: {report['repository']}, revision: {report['revision']})")
+        s = report["summary"]
+        print(
+            f"Confirmed: {s['confirmed']} | Suspected: {s['suspected']} | Benign: {s['benign']} | "
+            f"Scanned: {s['scanned']} | Skipped: {s['skipped']} | Unavailable: {s['unavailable']}"
+        )
+    else:
+        print(
+            f"Code Privacy {report.get('surface', 'scan')}: "
+            f"confirmed={len(report.get('confirmed', []))}, suspected={len(report.get('suspected', []))}, "
+            f"benign={report.get('benign_count', 0)}"
+        )
+    for item in report.get("confirmed", []):
+        loc = item["location"] + (f":{item['line']}" if item.get("line") else "")
+        val = f" [{item['value']}]" if "value" in item else ""
+        print(f"  [CONFIRMED/{item['exposure']}] {item['category']} at {loc} -> {item['redacted']}{val}: {item['evidence']}")
+    for item in report.get("suspected", []):
+        loc = item["location"] + (f":{item['line']}" if item.get("line") else "")
+        val = f" [{item['value']}]" if "value" in item else ""
+        print(f"  [SUSPECTED/{item['exposure']}] {item['category']} at {loc} -> {item['redacted']}{val}: {item['evidence']}")
+    for item in report.get("coverage", {}).get("unavailable", []):
+        print(f"  [UNAVAILABLE] {item['surface']}: {item['reason']}")
+    for step in report.get("recommended_next_steps", []):
+        print("  Next: " + step)
+
+
+def run_privacy_cli(project, scope, args):
+    priv = _privacy_mod()
+    action = args.privacy_action
+    if action == "init-config":
+        result = priv.init_local_config(project)
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            print(result["message"])
+        return 0
+
+    extra_terms = _read_extra_private_terms(getattr(args, "private_terms_stdin", False))
+    reveal = bool(getattr(args, "reveal", False))
+    as_json = bool(getattr(args, "json", False))
+    rel_scope = scope.relative_to(project).as_posix() if scope != project else "."
+
+    if action == "scan":
+        cfg = priv.load_private_config(project, extra_terms=extra_terms)
+        report = priv.scan_files(project, scope=rel_scope, config=cfg, reveal=reveal)
+        _print_privacy_report(report, as_json=as_json)
+        return 3 if (report["confirmed"] or report["suspected"] or report["coverage"]["unavailable"]) else 0
+    if action == "staged":
+        cfg = priv.load_private_config(project, extra_terms=extra_terms)
+        report = priv.scan_staged(project, config=cfg, reveal=reveal)
+        _print_privacy_report(report, as_json=as_json)
+        return 3 if (report["confirmed"] or report["suspected"] or report["coverage"]["unavailable"]) else 0
+    if action == "git":
+        cfg = priv.load_private_config(project, extra_terms=extra_terms)
+        report = priv.scan_git(
+            project, config=cfg, reveal=reveal,
+            base_ref=args.base_ref, target_ref=args.target_ref,
+            check_history=not args.no_history,
+        )
+        _print_privacy_report(report, as_json=as_json)
+        return 3 if (report["confirmed"] or report["suspected"] or report["coverage"]["unavailable"]) else 0
+    if action == "text":
+        cfg = priv.load_private_config(project, extra_terms=extra_terms)
+        if args.file:
+            target = safe_path(scope, args.file)
+            if not target.is_file():
+                raise ValueError("Choose an existing regular text file inside the approved scope.")
+            body = target.read_text(encoding="utf-8")
+            label = args.label or args.file
+        else:
+            if getattr(args, "private_terms_stdin", False):
+                raise ValueError("Pass --file when using --private-terms-stdin with privacy text.")
+            body = sys.stdin.read()
+            label = args.label or "stdin"
+        report = priv.scan_text(body, label=label, config=cfg, reveal=reveal)
+        _print_privacy_report(report, as_json=as_json)
+        return 3 if (report["confirmed"] or report["suspected"]) else 0
+    if action == "archive":
+        cfg = priv.load_private_config(project, extra_terms=extra_terms)
+        target = safe_path(scope, args.archive)
+        report = priv.scan_archive(target, config=cfg, reveal=reveal)
+        _print_privacy_report(report, as_json=as_json)
+        return 3 if (report["confirmed"] or report["suspected"] or report["coverage"]["unavailable"]) else 0
+    if action == "gate":
+        text_inputs = []
+        for item in (args.text_file or []):
+            tpath = safe_path(scope, item)
+            if not tpath.is_file():
+                raise ValueError(f"Text file is missing or not a regular file: {item}")
+            text_inputs.append((item, tpath.read_text(encoding="utf-8")))
+        archive_paths = [safe_path(scope, item) for item in (args.archive or [])]
+        disclosures = ()
+        if args.destination and safe_path(scope, ".star-code/workflow.sqlite3").exists():
+            try:
+                snap = _workflow_run(scope, "status")
+                disclosures = tuple(snap.get("privacy", {}).get("disclosures", ()))
+            except (OSError, ValueError, sqlite3.Error):
+                disclosures = ()
+        report = priv.gate_publication(
+            project,
+            scope=rel_scope,
+            revision=args.revision,
+            destination=args.destination,
+            check_files=not args.no_files,
+            check_staged=bool(args.staged),
+            check_git=not args.no_git,
+            check_history=not args.no_history,
+            require_git=bool(args.require_git),
+            base_ref=args.base_ref,
+            target_ref=args.target_ref,
+            text_inputs=text_inputs,
+            archive_paths=archive_paths,
+            extra_terms=extra_terms,
+            reveal=reveal,
+            disclosures=disclosures,
+        )
+        _print_privacy_report(report, as_json=as_json)
+        return 0 if report["ok"] else 3
+    raise ValueError(f"Unknown privacy action: {action}")
+
+
 def _add_workflow_parser(sub):
     wf = sub.add_parser("workflow", help="ergonomic wrapper over shared/workflow.py with auto-sequence handling")
     wsub = wf.add_subparsers(dest="wf_action", required=True)
@@ -1047,9 +1282,57 @@ def _add_workflow_parser(sub):
     p_admit.add_argument("--unattended", action="store_true")
     p_admit.add_argument("--supervised", action="store_true")
     p_admit.add_argument("--sensitive", action="store_true")
+    p_admit.add_argument("--incident-assessment", action="store_true",
+                         help="supervised read-only incident assessment permitted during an active Code Privacy pause")
     p_admit.add_argument("--satisfied", action="append")
     p_admit.add_argument("--rev")
     p_admit.add_argument("--generation", type=int)
+
+    p_pinit = wsub.add_parser("privacy-init", help="record a worker's verified Code Privacy policy acknowledgment")
+    p_pinit.add_argument("--owner", required=True)
+    p_pinit.add_argument("--policy-digest")
+    p_pinit.add_argument("--update-policy", action="store_true")
+    p_pinit.add_argument("--rev")
+
+    p_pinc = wsub.add_parser("privacy-incident", help="record a confirmed privacy leak and pause the entire project")
+    p_pinc.add_argument("--category", required=True)
+    p_pinc.add_argument("--scope", dest="incident_scope", required=True)
+    p_pinc.add_argument("--exposure", choices=("current", "historical", "both"), required=True)
+    p_pinc.add_argument("--summary", required=True)
+    p_pinc.add_argument("--commit")
+    p_pinc.add_argument("--ref")
+    p_pinc.add_argument("--reporter", default="coordinator")
+    p_pinc.add_argument("--rev")
+
+    p_pres = wsub.add_parser("privacy-resolve", help="record owner-directed remediation and resume decision for a privacy incident")
+    p_pres.add_argument("--decision", required=True)
+    p_pres.add_argument("--remediation", required=True)
+    p_pres.add_argument("--verified-check")
+    p_pres.add_argument("--incident-id", help="specific active incident ID to resolve when multiple exist")
+    p_pres.add_argument("--all-incidents", action="store_true", help="resolve all active incidents together after verifying all")
+    p_pres.add_argument("--resume", action="store_true")
+    p_pres.add_argument("--rev")
+
+    p_pdisc = wsub.add_parser("privacy-disclosure", help="record explicit owner consent to disclose one exact redacted finding to one exact destination")
+    p_pdisc.add_argument("--decision", required=True)
+    p_pdisc.add_argument("--destination", required=True)
+    p_pdisc.add_argument("--category", required=True)
+    p_pdisc.add_argument("--redacted", required=True, help="exact redacted tag from privacy gate (e.g. [REDACTED:personal_email:a1b2c3d4])")
+    p_pdisc.add_argument("--location", help="optional exact project-relative location binding")
+    p_pdisc.add_argument("--note")
+    p_pdisc.add_argument("--rev")
+
+    p_pdiscr = wsub.add_parser("privacy-disclosure-revoke", help="revoke a previously recorded owner disclosure approval")
+    p_pdiscr.add_argument("--decision", required=True)
+    p_pdiscr.add_argument("--destination", required=True)
+    p_pdiscr.add_argument("--redacted", required=True)
+    p_pdiscr.add_argument("--rev")
+
+    p_map = wsub.add_parser("map-config", help="configure default-on API_MAP.md/CODE_MAP.md policy or assign single map writer")
+    p_map.add_argument("--enabled", choices=("on", "off"))
+    p_map.add_argument("--decision", help="owner decision when enabling or opting out of default maps")
+    p_map.add_argument("--writer", help="assigned single map writer id (empty string to clear)")
+    p_map.add_argument("--rev")
 
     p_fin = wsub.add_parser("finish")
     p_fin.add_argument("--task", required=True)
@@ -1145,7 +1428,41 @@ def parser_for(registry):
             child.add_argument("--experience", choices=EXPERIENCE)
             child.add_argument("--language", help="your choice, recommend, or decide later")
             child.add_argument("--detail", choices=("beginner-friendly", "concise", "detailed"))
+            child.add_argument("--maps", choices=("on", "off"), help="optional project preference for default API_MAP.md and CODE_MAP.md maintenance (default: on)")
             child.add_argument("--save", action="store_true", help="record only the supplied project choices")
+        elif command == "privacy":
+            psub = child.add_subparsers(dest="privacy_action")
+            for sub_name, desc in (
+                ("scan", "scan project files and filenames read-only"),
+                ("staged", "scan staged Git filenames and diff additions read-only"),
+                ("git", "audit Git config identity, refs, author/committer metadata, trailers and reachable history"),
+                ("text", "scan PR, issue, review or release text from --file or stdin"),
+                ("archive", "scan a ZIP archive's filenames, comments and text members"),
+                ("gate", "run the combined fail-closed publication gate"),
+                ("init-config", "create a private mode-0600 .star-code/privacy.json template if absent"),
+            ):
+                sp = psub.add_parser(sub_name, help=desc)
+                sp.add_argument("--json", action="store_true", help="output machine-readable JSON")
+                if sub_name != "init-config":
+                    sp.add_argument("--reveal", action="store_true", help="privately include matched values for verified owner review")
+                    sp.add_argument("--private-terms-stdin", action="store_true", help="read extra private terms from stdin, one per line")
+                if sub_name in {"git", "gate"}:
+                    sp.add_argument("--base-ref", help="optional base ref for commit range scan")
+                    sp.add_argument("--target-ref", default="HEAD", help="target Git ref (default: HEAD)")
+                    sp.add_argument("--no-history", action="store_true", help="check only target-ref tip instead of reachable history")
+                if sub_name == "text":
+                    sp.add_argument("--file", help="project-relative file containing draft publication text")
+                    sp.add_argument("--label", help="display label for scanned text")
+                if sub_name == "archive":
+                    sp.add_argument("archive", help="project-relative path to ZIP archive")
+                if sub_name == "gate":
+                    sp.add_argument("--staged", action="store_true", help="also scan staged Git changes")
+                    sp.add_argument("--no-files", action="store_true", help="skip working-tree file scan")
+                    sp.add_argument("--no-git", action="store_true", help="skip Git identity and history scan")
+                    sp.add_argument("--require-git", action="store_true", help="fail closed if Git checks cannot run")
+                    sp.add_argument("--destination", help="exact publication destination for owner disclosure matching")
+                    sp.add_argument("--text-file", action="append", help="project-relative draft PR/issue/release text file to check")
+                    sp.add_argument("--archive", action="append", help="project-relative ZIP archive to check")
         elif command == "explain":
             child.add_argument("file", help="relative source file inside the approved scope")
             child.add_argument("first", type=int, help="first line (inclusive)")
@@ -1209,7 +1526,7 @@ def main(argv=None):
         result = audit_instructions(scope) if args.target == "instructions" else audit_shortcuts(scope)
         print(json.dumps(result, indent=2, ensure_ascii=False))
     elif command == "learn":
-        result = learn_challenge(scope, args.file, args.first, args.last, guess=args.guess, skip=args.skip)
+        result = learn_challenge(scope, args.file, args.first, args.last, guess=args.guess, skip=args.skip, project=project)
         if args.form:
             print(json.dumps(result, indent=2, ensure_ascii=False))
         elif not result["available"]:
@@ -1232,7 +1549,11 @@ def main(argv=None):
         if profile is not None:
             route(scope, command, registry, args, profile)
     elif command == "explain":
-        explain(scope, args)
+        explain(scope, args, project=project)
+    elif command == "privacy":
+        if getattr(args, "privacy_action", None):
+            return run_privacy_cli(project, scope, args)
+        route(scope, command, registry, args)
     elif command in {"update", "upgrade", "versions"}:
         if scope != project:
             raise ValueError(

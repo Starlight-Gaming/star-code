@@ -45,6 +45,20 @@ def skill_files(bundle, destination):
     return files
 
 
+DEFAULT_FOUNDATIONS = ("code-privacy", "code-bounds", "plain-english")
+
+
+def foundations_for(bundle=None):
+    """Return the canonical foundation order from shared/commands.json."""
+    if bundle is None:
+        return DEFAULT_FOUNDATIONS
+    registry = json.loads(_source_bytes(bundle, "shared/commands.json"))
+    ordered = tuple(registry.get("foundations", DEFAULT_FOUNDATIONS))
+    if not ordered or ordered[0] != "code-privacy" or len(ordered) != len(set(ordered)):
+        raise ValueError("Invalid canonical foundation order in shared/commands.json")
+    return ordered
+
+
 def core_files(bundle, destination):
     """Build a working copy of the portable runtime without host integrations."""
     dest = _relative(destination)
@@ -56,6 +70,7 @@ def core_files(bundle, destination):
         "shared/workflow.py",
         "shared/authority.py",
         "shared/evidence.py",
+        "shared/privacy.py",
         "shared/releases.py",
         "shared/scope.schema.json",
         "shared/evidence.schema.json",
@@ -70,22 +85,25 @@ def core_files(bundle, destination):
 def foundation_text(skill_root, bundle=None):
     """Render ordinary-request instructions using the installed project-relative layout."""
     root = _relative(skill_root)
-    sources = f"`{root}/code-bounds/SKILL.md` and `{root}/plain-english/SKILL.md`"
+    ordered = foundations_for(bundle)
+    sources = ", ".join(f"`{root}/{name}/SKILL.md`" for name in ordered[:-1]) + f" and `{root}/{ordered[-1]}/SKILL.md`"
     if bundle is None:
         return (
-            f"On every project request, read and apply {sources} before planning, responding "
+            f"On every project request, read and apply {sources} in order before planning, responding "
             "or acting. If a foundation cannot be read, tell the user and hold the work that "
-            "needs it. Carry the current scope, approvals and explanation preferences forward.\n"
+            "needs it. Carry the current privacy policy, scope, approvals and explanation preferences forward.\n"
         )
 
     cli = root.parent / "starcode.py"
     sections = [
-        f"Apply both foundations below on every project request (sources: {sources}; paths project-relative). "
-        f"Carry current scope, approvals and preferences forward. When relevant and authorized, inspect saved state read-only with "
-        f"`python3 -B {cli} --project . profile` and `python3 -B {cli} --project . status` (pass `--scope SUBDIR` for a narrower folder). "
+        f"Apply all three foundations below in order on every project request—starting with Code Privacy "
+        f"(sources: {sources}; paths project-relative). "
+        f"Carry current privacy policy, scope, approvals and preferences forward. When relevant and authorized, inspect saved state read-only with "
+        f"`python3 -B {cli} --project . profile`, `python3 -B {cli} --project . status`, and `python3 -B {cli} --project . privacy gate` "
+        "(pass `--scope SUBDIR` for a narrower folder). "
         "In text-only sessions, use only supplied facts and hold work that needs missing inputs.",
     ]
-    for name in ("code-bounds", "plain-english"):
+    for name in ordered:
         entry = _source_bytes(bundle, PurePosixPath("skills", name, "SKILL.md")).decode("utf-8")
         if not entry.startswith("---\n") or "\n---\n" not in entry[4:]:
             raise ValueError(f"Invalid front matter in foundation {name}")

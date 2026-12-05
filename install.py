@@ -661,7 +661,7 @@ def main(argv=None):
     parser.add_argument("--merge-instructions", action="store_true",
                         help="When an existing AGENTS.md blocks install/upgrade, append a delimited Star Code section while preserving existing text.")
     parser.add_argument("--foundations-only", action="store_true",
-                        help="Load only Code Bounds and Plain English in the always-on startup rule (leaving onboarding in cross-code and /start).")
+                        help="Load only Code Privacy, Code Bounds and Plain English in the always-on startup rule (leaving onboarding in cross-code and /start).")
     args = parser.parse_args(argv)
     try:
         adapter = importlib.import_module(f"adapters.{args.adapter}")

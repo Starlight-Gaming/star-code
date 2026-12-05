@@ -11,11 +11,12 @@ import sys
 import tempfile
 
 if __package__:
-    from . import authority, evidence
+    from . import authority, evidence, privacy
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import authority
     import evidence
+    import privacy
 
 
 APPLICATION_ID = 1396918086
@@ -23,6 +24,7 @@ FORMAT = 1
 with Path(__file__).with_name("commands.json").open(encoding="utf-8") as source:
     REGISTRY = json.load(source)
 VERSION = REGISTRY["version"]
+FOUNDATIONS = list(REGISTRY.get("foundations", ["code-privacy", "code-bounds", "plain-english"]))
 SKILLS = set(REGISTRY["commands"].values()) - {"quality", "status"}
 READ_COMMANDS = {"admit", "status", "handoff", "morning"}
 
@@ -37,8 +39,32 @@ def _text(payload, key):
 def _new_state(payload):
     keys = ("run_id", "target", "revision", "source_owner")
     state = {key: _text(payload, key) for key in keys}
-    state.update(schema_version=FORMAT, sequence=0, approval=None, tasks={},
-                 requirements={}, coverage=[], findings={}, signoff=None)
+    digest = payload.get("policy_digest")
+    if digest is not None:
+        digest = _text(payload, "policy_digest")
+    else:
+        digest = privacy.policy_digest()
+    state.update(
+        schema_version=FORMAT,
+        sequence=0,
+        approval=None,
+        tasks={},
+        requirements={},
+        coverage=[],
+        findings={},
+        signoff=None,
+        privacy={
+            "policy_digest": digest,
+            "workers": {},
+            "incident": None,
+            "incidents": [],
+            "disclosures": [],
+        },
+        maps={
+            "enabled": True,
+            "writer": None,
+        },
+    )
     return state
 
 
@@ -74,23 +100,26 @@ def _dump(value):
 
 
 def _summary(state):
+    authority.ensure_state_defaults(state)
     return {key: state[key] for key in (
         "schema_version", "run_id", "target", "revision", "source_owner", "sequence",
         "approval", "tasks", "requirements", "coverage", "findings", "signoff",
+        "privacy", "maps",
     )}
 
 
 def _handoff(state, payload):
     skill = _text(payload, "skill")
     if skill not in SKILLS:
-        raise ValueError("Select one of the ten packaged skills.")
+        raise ValueError("Select one of the eleven packaged skills.")
     next_owner = _text(payload, "next_owner")
     return {**_summary(state), "skill": skill, "skill_version": VERSION,
             "maturity": "beta", "next_owner": next_owner,
-            "foundations": ["code-bounds", "plain-english"]}
+            "foundations": list(FOUNDATIONS)}
 
 
 def _morning(state):
+    authority.ensure_state_defaults(state)
     approval = state["approval"] or {}
     finished = [key for key, task in state["tasks"].items() if task["status"] == "complete"]
     remaining = []
@@ -102,13 +131,20 @@ def _morning(state):
         remaining.append({"task": task_id, "owner": task.get("owner"),
                           "status": task.get("status", "awaiting assignment"),
                           "waiting_for": waiting})
-    scope_status = approval.get("status", "no recorded grant")
+    active_incidents = authority._active_incidents(state)
+    incident = active_incidents[0] if active_incidents else None
+    incident_active = bool(active_incidents)
+    scope_status = "privacy-paused" if incident_active else approval.get("status", "no recorded grant")
     if scope_status == "active":
         try:
             authority._expire(approval)
         except ValueError:
             scope_status = "expired"
     next_step = {
+        "privacy-paused": (
+            f"PRIVACY INCIDENT PAUSE ACTIVE ({len(active_incidents)} active): All ongoing work is paused. "
+            "Review the redacted incident summaries, direct safe remediation, and explicitly decide when to resume."
+        ),
         "complete": "All tasks in the grant are finished.",
         "paused": "Work is paused. Resume only on the owner's instruction.",
         "revoked": "The grant was revoked. End the affected work.",
@@ -116,11 +152,22 @@ def _morning(state):
         "no recorded grant": "Record the owner's task and scope before acting.",
     }.get(scope_status, "Check current scope and dependencies before starting the next assigned task.")
     return {
-        "message": "Good morning. Here's what we did.",
-        "revision": state["revision"], "completed_tasks": finished,
-        "remaining_tasks": remaining, "checks": state["coverage"],
-        "findings": state["findings"], "review": state["signoff"],
-        "scope_status": scope_status, "next": next_step,
+        "message": (
+            "Privacy incident pause active — review before resuming."
+            if incident_active
+            else "Good morning. Here's what we did."
+        ),
+        "revision": state["revision"],
+        "privacy_incident": incident,
+        "privacy_incidents": active_incidents,
+        "completed_tasks": finished,
+        "remaining_tasks": remaining,
+        "checks": state["coverage"],
+        "findings": state["findings"],
+        "review": state["signoff"],
+        "scope_status": scope_status,
+        "maps_enabled": state["maps"]["enabled"],
+        "next": next_step,
     }
 
 
@@ -177,6 +224,7 @@ def run(project, command, payload=None):
         state = json.loads(row[0])
         if state.get("schema_version") != FORMAT:
             raise ValueError("This version cannot interpret the stored workflow.")
+        authority.ensure_state_defaults(state)
         if command == "status":
             return _summary(state)
         if command == "handoff":
@@ -194,8 +242,17 @@ def run(project, command, payload=None):
         if not isinstance(kind, str):
             raise ValueError("A workflow event needs a kind.")
         if kind in authority.EVENTS:
-            result = authority.apply(state, event)
+            try:
+                private_terms = tuple(privacy.load_private_config(Path(project)).get("private_terms", ()))
+            except (OSError, ValueError):
+                private_terms = ()
+            result = authority.apply(state, event, private_terms=private_terms)
         elif kind in evidence.OPERATIONS:
+            if authority._active_incident(state):
+                raise ValueError(
+                    "Project is paused due to an active Code Privacy incident. "
+                    "Evidence operations (including revision and signoff) are held until owner-directed resolution."
+                )
             result = evidence.apply(state, event)
         else:
             raise ValueError("Unknown workflow event.")

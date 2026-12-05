@@ -50,6 +50,11 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
             route = f"Read and follow `{PLUGIN}/skills/{owner}/SKILL.md`."
         if command == "start":
             route += " Use the first-project instructions in the startup rule to collect missing choices."
+        elif command == "privacy":
+            route += (
+                f" Run `python3 -B {PLUGIN}/starcode.py --project . privacy gate` (read-only local check) "
+                "before committing, pushing, opening PRs/issues or publishing."
+            )
         elif command == "update":
             route += (
                 f" Run `python3 -B {PLUGIN}/starcode.py --project . update` (read-only) "

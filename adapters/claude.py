@@ -5,7 +5,7 @@ import json
 import re
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from adapters.common import core_files, foundation_text, onboarding_text
+from adapters.common import core_files, foundation_text, foundations_for, onboarding_text
 
 
 NATIVE_QUESTION = (
@@ -53,9 +53,16 @@ def _command(name, skill, foundations, protocol, local, onboarding):
         action += f"\n{onboarding}\nIntroduce {explanation} to beginners."
     if name == "explain":
         action += (
-            "\nShow the exact selected project code, then explain what it does, why it is "
+            "\nShow the exact selected project code unless private values require redaction, then explain what it does, why it is "
             "there and where it fits. If the selection is inaccessible, ask for the "
             "bounded snippet. Keep the operation read-only."
+        )
+    elif name == "privacy":
+        action += (
+            "\nRun `python3 -B .claude/starcode.py --project . privacy gate` (read-only local check) when local tools "
+            "are available. Hold outward publication on unsafe identity, confirmed findings or unavailable checks."
+            if local else
+            "\nRun a read-only privacy review of the supplied files, metadata or draft publication text and redact sensitive values by default."
         )
     elif name == "update":
         action += (
@@ -82,6 +89,8 @@ def _command(name, skill, foundations, protocol, local, onboarding):
     metadata = f"description: Run the Star Code {name} workflow in the current project."
     if name == "start":
         metadata = 'description: Start a project from your idea and choose how to build it.\nargument-hint: "[your idea]"'
+    elif name == "privacy":
+        metadata = "description: Run local read-only privacy checks before committing, pushing or publishing."
     elif name == "update":
         metadata = "description: Check installed and latest compatible official Star Code versions (read-only)."
     elif name == "upgrade":
@@ -102,12 +111,12 @@ def render(bundle, *, include_onboarding: bool = True):
     plugin_files = {path[len(local_root) + 1:]: data for path, data in local_files.items()}
     registry = json.loads(plugin_files["shared/commands.json"])
     protocol = plugin_files["shared/protocol.md"].decode()
-    local_command_foundations = "Apply Code Bounds and Plain English from .claude/rules/star-code.md."
+    local_command_foundations = "Apply Code Privacy, Code Bounds and Plain English in order from .claude/rules/star-code.md."
     account_foundations = (
         "For every request, including ordinary conversation, first load and apply "
-        "star-code:code-bounds and star-code:plain-english. Keep the current scope, "
-        "approvals and project profile. If either skill is unavailable, explain the "
-        "gap and hold only the work that needs it."
+        "star-code:code-privacy, then star-code:code-bounds and star-code:plain-english. Keep the current privacy policy, scope, "
+        "approvals and project profile. If a foundation is unavailable, explain the "
+        "gap and hold the work that needs it."
     )
     manifest = {
         "name": "star-code",
@@ -115,25 +124,27 @@ def render(bundle, *, include_onboarding: bool = True):
         "author": {"name": "Star Code"},
         "version": registry["version"],
         "license": "MIT",
-        "description": "Welcome new developers, review and test software, and explain real project code.",
+        "description": "Welcome new developers, protect privacy, review and test software, and explain real project code.",
     }
     plugin_files[".claude-plugin/plugin.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
     plugin_files["README.md"] = (
         "# Star Code\n\nChoose a project and describe what you want to build. "
         "Use the plugin menu to select start, or select explain with a piece of your own code. "
-        "The ten skills support project design, testing, review and stewardship. Add the "
-        "supplied project instructions to the selected project's settings so Code Bounds and "
+        "The eleven skills support privacy protection, project design, testing, review and stewardship. Add the "
+        "supplied project instructions to the selected project's settings so Code Privacy, Code Bounds and "
         "Plain English guide ordinary conversations. See PROJECT-INSTRUCTIONS.txt in this archive."
     ).encode()
     local_onboarding = onboarding_text(".claude/skills", NATIVE_QUESTION)
     account_onboarding = "Load star-code:cross-code for first-project onboarding.\n" + onboarding_text(
         None, NATIVE_QUESTION
     )
-    instructions = [account_foundations, account_onboarding] if include_onboarding else [account_foundations]
-    for skill in ("code-bounds", "plain-english"):
+    instructions = [account_foundations]
+    for skill in foundations_for(bundle):
         source = plugin_files[f"skills/{skill}/SKILL.md"].decode()
         body = source.split("\n---\n", 1)[1].strip()
         instructions.append(re.sub(r"\[([^\]]+)\]\(references/[^)]+\)", r"\1", body))
+    if include_onboarding:
+        instructions.append(account_onboarding)
     instructions.append(
         "Use only project data actually available in this session. If the host cannot read or "
         "save a project profile, say so and use the supplied preferences within this conversation."

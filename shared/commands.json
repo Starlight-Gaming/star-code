@@ -1,6 +1,12 @@
 {
-  "version": "0.2.1",
+  "version": "0.3.0",
+  "foundations": [
+    "code-privacy",
+    "code-bounds",
+    "plain-english"
+  ],
   "commands": {
+    "privacy": "code-privacy",
     "start": "cross-code",
     "design": "code-design",
     "structure": "code-structure",
