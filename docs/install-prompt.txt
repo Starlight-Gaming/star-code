@@ -1,1 +1,1 @@
-Install Star Code in this project using the official setup at https://starlight-gaming.github.io/star-code/install.txt
+Install Star Code EXPERIMENTAL (v0.4-experimental — unvalidated active development, not formally tested) in this project using the opt-in Experimental setup at https://starlight-gaming.github.io/star-code/experimental/install.txt

@@ -459,3 +459,32 @@ a.line-number:focus-visible { outline-offset: -.18rem; outline-color: #efafd2; }
   .transparency, .maps-section { padding-block: 2.5rem; }
   .info-card, .map-card { padding: 1.1rem 1.15rem; }
 }
+.hero-badge {
+  display: inline-block; margin-bottom: .9rem; padding: .26rem .75rem;
+  border: 1px solid #ffb38a; border-radius: 100vw; background: #42192f;
+  color: #ffc6a5; font-size: .78rem; font-weight: 760; letter-spacing: .04em;
+}
+.hero-inline-link { color: #ffe3a7; font-weight: 700; }
+.roadmap-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem; margin-top: 2rem; align-items: start;
+}
+.status-tag {
+  display: inline-block; margin-bottom: .55rem; padding: .2rem .65rem;
+  border-radius: 100vw; font-size: .76rem; font-weight: 760; letter-spacing: .02em;
+}
+.tag-stable { background: #e1f5ea; color: #19593b; border: 1px solid #9fd4b9; }
+.tag-testing { background: #fff3d6; color: #6c4608; border: 1px solid #e6c47a; }
+.tag-experimental { background: #fde6dc; color: #7a2414; border: 1px solid #e7a28c; }
+.tag-local { background: #ebe2fa; color: #47247a; border: 1px solid #c5b0ea; }
+.tag-unverified { background: #f8e6f0; color: #732952; border: 1px solid #dbb0c8; }
+.tag-progress { background: #fff1db; color: #704109; border: 1px solid #e2bc84; }
+.tag-planned { background: #efe9f4; color: #523e60; border: 1px solid #cabcd6; }
+.card-experimental-active { border-color: #c97358; background: #fff8f5; }
+.card-action { margin-top: .85rem; font-weight: 700; color: #70375c; }
+.plan-note { margin-top: .7rem; padding-top: .65rem; border-top: 1px solid var(--line); font-size: .89rem; color: #5b4564; }
+.footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: .9rem; color: #e0c7e8; }
+.footer-links a { color: #e0c7e8; }
+@media (max-width: 58rem) {
+  .roadmap-grid { grid-template-columns: minmax(0, 1fr); }
+}

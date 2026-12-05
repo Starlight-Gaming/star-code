@@ -4,24 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Read the verified v0.3 source files, Code Privacy scanner, API and Code Maps, skill instructions and setup guides in Star Code.">
+  <meta name="description" content="Read the SHA-256-verified Experimental v0.4 source files, /starcode-pass implementation, Code Privacy scanner, and Experimental API/Code Maps.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Star Code">
-  <meta property="og:title" content="Browse the code · Star Code v0.3">
-  <meta property="og:description" content="Read the verified v0.3 source files, Code Privacy scanner, API and Code Maps, skill instructions and setup guides in Star Code.">
-  <meta property="og:url" content="https://starlight-gaming.github.io/star-code/code.html">
-  <meta property="og:image" content="https://starlight-gaming.github.io/star-code/share-card.jpg">
+  <meta property="og:title" content="Browse the code · Star Code v0.4 Experimental">
+  <meta property="og:description" content="Read the SHA-256-verified Experimental v0.4 source files, /starcode-pass implementation, Code Privacy scanner, and Experimental API/Code Maps.">
+  <meta property="og:url" content="https://starlight-gaming.github.io/star-code/experimental/code.html">
+  <meta property="og:image" content="https://starlight-gaming.github.io/star-code/experimental/share-card.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Star Code — Build your first coding project. A golden star and a pink heart float in a pink nebula.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Browse the code · Star Code v0.3">
-  <meta name="twitter:description" content="Read the verified v0.3 source files, Code Privacy scanner, API and Code Maps, skill instructions and setup guides in Star Code.">
-  <meta name="twitter:image" content="https://starlight-gaming.github.io/star-code/share-card.jpg">
+  <meta name="twitter:title" content="Browse the code · Star Code v0.4 Experimental">
+  <meta name="twitter:description" content="Read the SHA-256-verified Experimental v0.4 source files, /starcode-pass implementation, Code Privacy scanner, and Experimental API/Code Maps.">
+  <meta name="twitter:image" content="https://starlight-gaming.github.io/star-code/experimental/share-card.jpg">
   <meta name="twitter:image:alt" content="Star Code — Build your first coding project. A golden star and a pink heart float in a pink nebula.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Browse the code · Star Code v0.3</title>
+  <title>Browse the code · Star Code v0.4 Experimental</title>
   <link rel="stylesheet" href="style.css">
   <script src="code.js" defer></script>
 </head>
@@ -29,32 +29,38 @@
   <a class="skip-link" href="#reader">Skip to the code reader</a>
   <header class="masthead">
     <nav class="shell navigation" aria-label="Main navigation">
-      <a class="wordmark" href="index.html" aria-label="Star Code home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
+      <a class="wordmark" href="index.html" aria-label="Star Code Experimental home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
       <div class="nav-links">
-        <a href="index.html#first-chat">Examples</a>
-        <a href="index.html#privacy">Privacy</a>
+        <a href="index.html#roadmap">Roadmap</a>
+        <a href="index.html#efficiency">/starcode-pass</a>
         <a href="index.html#maps">Maps</a>
-        <a href="index.html#setup">Setup</a>
+        <a href="index.html#verification">Status</a>
         <a href="code.html" aria-current="page">Browse code</a>
-        <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">Experimental branch <span aria-hidden="true">↗</span></a>
       </div>
     </nav>
   </header>
-  <nav class="channel-bar channel-stable" aria-label="Release channels">
+  <nav class="channel-bar channel-experimental" aria-label="Release channels">
     <div class="shell channel-bar-inner">
       <div class="channel-links">
-        <a class="channel-pill is-active" href="index.html" aria-current="page">Stable</a>
-        <a class="channel-pill" href="testing/">Testing</a>
-        <a class="channel-pill" href="experimental/">Experimental</a>
+        <a class="channel-pill" href="../">Stable</a>
+        <a class="channel-pill" href="../testing/">Testing</a>
+        <a class="channel-pill is-active" href="index.html" aria-current="page">Experimental</a>
       </div>
-      <p class="channel-note"><strong>Stable (recommended):</strong> approved, verified releases. <a href="testing/">Testing</a> holds release candidates under audit; <a href="experimental/">Experimental</a> holds active development not yet in formal testing.</p>
+      <p class="channel-note"><strong>Experimental (active development):</strong> not yet in formal testing or independent audit. Switch to <a href="../">Stable</a> for recommended releases, or <a href="../testing/">Testing</a> for audited release candidates.</p>
     </div>
   </nav>
+  <div class="preview-banner preview-banner-experimental" role="region" aria-label="Experimental channel notice">
+    <div class="shell preview-banner-inner">
+      <p><strong>EXPERIMENTAL — Active Development (v0.4-experimental / <code>0.4.0-experimental.1</code>)</strong> · Inspecting the <code>Experimental</code> branch source archive. Not formally tested or independently audited.</p>
+      <span class="banner-actions"><a href="../testing/">Go to Testing (v0.3)</a> · <a href="../">Back to Stable (v0.2.1) <span aria-hidden="true">→</span></a></span>
+    </div>
+  </div>
   <main>
     <section class="reader-banner" aria-labelledby="reader-title">
       <div class="shell">
-        <h1 id="reader-title">Browse the code.</h1>
-        <p>Read the source files, Code Privacy implementation, API/Code Maps, skill instructions and setup guides that ship with Star Code. These are the SHA-256-verified files in the <a href="star-code-beta.zip" download>v0.3 download</a>.</p>
+        <h1 id="reader-title">Browse Experimental code.</h1>
+        <p>Read the source files, <code>/starcode-pass</code> utilities, Code Privacy implementation, and Experimental API/Code Maps from the <code>Experimental</code> branch. These are the SHA-256-verified files in the <a href="star-code-beta.zip" download>v0.4-experimental archive</a>.</p>
       </div>
     </section>
 
@@ -75,7 +81,7 @@
           <a id="file-link" href="code.html?file=examples/count.py">File link <span aria-hidden="true">↗</span></a>
         </div>
         <p id="reader-status" role="status">Opening the source files…</p>
-        <noscript><p>Turn on JavaScript to use the file browser, or <a href="star-code-beta.zip" download>download v0.3</a> to read the files on your computer.</p></noscript>
+        <noscript><p>Turn on JavaScript to use the file browser, or <a href="star-code-beta.zip" download>download v0.4-experimental</a> to read the files on your computer.</p></noscript>
         <pre class="source-scroll" tabindex="0" aria-label="File contents"><code id="code-lines"></code></pre>
       </section>
     </div>
@@ -83,8 +89,13 @@
 
   <footer>
     <div class="shell footer-inner">
-      <a class="wordmark" href="index.html"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
-      <a href="index.html#setup">Set up Star Code <span aria-hidden="true">↗</span></a>
+      <a class="wordmark" href="index.html"><span class="mark" aria-hidden="true">✦</span>Star Code · Experimental</a>
+      <span class="footer-links">
+        <a href="../">Stable</a> ·
+        <a href="../testing/">Testing</a> ·
+        <a href="index.html#setup">Opt-in setup</a> ·
+        <a href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">GitHub Experimental <span aria-hidden="true">↗</span></a>
+      </span>
     </div>
   </footer>
 </body>

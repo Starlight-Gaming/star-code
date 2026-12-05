@@ -1,5 +1,28 @@
 # Change history
 
+## v0.4 · The Efficiency Update (Experimental — Active Development) · 2026-12-05
+
+> **Channel status:** Experimental (`0.4.0-experimental.1`). Actively developed on the `Experimental` branch. Has **not** entered formal `Testing` or received an independent privacy/security audit. Local developer checks do not change its channel status.
+
+### What changed on Experimental
+
+- **Coordinated `/starcode-pass` command route (no twelfth skill):** Added `starcode-pass` to `shared/commands.json` (17 routes, still strictly 11 canonical skills), `shared/protocol.md`, `starcode.py`, and all five host adapters (Antigravity, Claude local `.claude/commands/starcode-pass.md` + upload ZIP, ChatGPT/Codex, OpenCode `.opencode/commands/starcode-pass.md`, and Manual import) with zero extra startup rule bytes on Antigravity, Claude, and OpenCode. Supports three selectable entry modes (`quick`, `comprehensive`, `followup`) with strictly read-only initial inventories (`writes_performed: 0`), honest coverage limits, optional sanitized single-journal recording (`workflow pass-record` / `passes`), previous-pass diffing (`resolved`, `unchanged`, `new`, `regressed`), and privacy incident precedence.
+- **Session context digest & verified map navigation (`shared/efficiency.py`):** Added read-only `starcode.py --project . context-digest` (returning a compact verified session digest over version, foundation order, privacy policy digest, revision, map hashes, and incident status) and `starcode.py --project . map-index` (searching `API_MAP.md` and `CODE_MAP.md` while verifying referenced paths exist on disk, flagging stale entries, and honoring `--maps off`).
+- **Change-aware incremental local privacy scan (`shared/privacy.py`):** Added opt-in `starcode.py --project . privacy scan --incremental` backed by mode-`0600` `.star-code/privacy-cache.json` storing only non-sensitive file hashes and policy/config digests (never private terms, dirty entries, or findings), automatically invalidating on file, policy, or config changes. Pre-publication `privacy gate` remains strictly full and live (never trusting the incremental cache).
+- **Local reversible output condensation & compact worker handoffs:** Added offline stdlib `starcode.py --project . condense` (collapsing repeated passing/progress lines while retaining errors, warnings, exit codes, counts, and negations verbatim, with optional local `--redact`) and read-only `workflow handoff-summary` for compact scoped worker context with privacy-incident propagation.
+- **Three-channel release safety (`shared/releases.py`, `.github/workflows/pages.yml`):** Updated `shared/releases.py` to exclude `channel == "experimental"` builds from default `update` and `upgrade` paths (requiring explicit opt-in with experimental disclosures) and extended GitHub Pages staging to publish Stable (`/`), Testing (`/testing/`), and Experimental (`/experimental/`) with separate artifacts and hashes.
+
+### Known limitations & unverified areas
+
+- Has **not** entered formal `Testing` or undergone an independent third-party/model privacy and security review.
+- Live multi-trial LLM token measurements and head-to-head comparisons against no-plugin controls and external efficiency toolkits are **not yet measured**; current measurements in `tests/efficiency_bench.py` cover deterministic local Python metrics only.
+- Live desktop GUI sessions across Antigravity, Claude Desktop, Codex, and OpenCode for `/starcode-pass` and large-monorepo scaling have not yet been formally audited.
+- Experimental builds are excluded from default installation and `/upgrade` flows and require explicit opt-in from `/experimental/`.
+
+### Local verification status (does not change Experimental status)
+
+Verified locally on synthetic fixtures with `tests/test_efficiency.py`, `tests/efficiency_bench.py`, full offline `unittest discover -s tests`, `pack.py verify --strict-repro`, `tools/check_public.py`, `starcode.py privacy gate`, and local three-channel Pages staging tests.
+
 ## v0.3 · The Privacy Update · 2026-12-05
 
 ### What changed

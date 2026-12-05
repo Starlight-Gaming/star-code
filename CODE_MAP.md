@@ -1,6 +1,6 @@
-# Star Code Internal Code Map (`v0.3` / `0.3.0`)
+# Star Code Internal Code Map (`v0.4-experimental` / `0.4.0-experimental.1`)
 
-Contributor architecture map for navigating Star Code's modules, ownership boundaries, data/privacy boundaries, and verification targets. For caller-facing public contracts, see [`API_MAP.md`](API_MAP.md). For privacy design and independent review details, see [`PRIVACY.md`](PRIVACY.md).
+Contributor architecture map for navigating Star Code's **Experimental** branch modules, ownership boundaries, data/privacy boundaries, and verification targets. For caller-facing public contracts, see [`API_MAP.md`](API_MAP.md). For privacy design and independent review details, see [`PRIVACY.md`](PRIVACY.md).
 
 ## Orientation & Architecture Layers
 
@@ -24,7 +24,7 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 | `starcode.py` | Portable project CLI facade (onboarding, profile, explain, learn, privacy scanner, workflow wrapper, audits, release commands) | `FOUNDATIONS`, `main`, `parser_for`, `onboarding`, `source_selection`, `explain`, `learn_challenge`, `run_privacy_cli`, `run_workflow_cli`, `run_release_cli`, `audit_instructions`, `audit_shortcuts` |
 | `install.py` | Atomic, hard-link-staged, receipt-verified project installer, upgrader (with rollback), and uninstaller | `apply`, `inspect_plan`, `prepare_record`, `install_files`, `upgrade_files`, `remove_files`, `main` |
 | `pack.py` | Reproducible release ZIP builder and verifier with manifest digest and build-time privacy checks | `source`, `archive_bytes`, `verify`, `inspect_text`, `digest`, `main` |
-| `plugin.json` | Canonical package manifest (`name`, `version: "0.3.0"`, `license: "MIT"`) | — |
+| `plugin.json` | Canonical package manifest (`name`, `version: "0.4.0-experimental.1"`, `license: "MIT"`) | — |
 | `package-files.json` | Sorted allowlist of exact files packaged into `docs/star-code-beta.zip` | — |
 | `LICENSE` | MIT License shipped in bundle and every adapter output | — |
 | `API_MAP.md` / `CODE_MAP.md` / `PRIVACY.md` | Public API map, internal code map, and Code Privacy transparency record | — |
@@ -33,14 +33,15 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 
 | File | Responsibility | Key Symbols |
 | --- | --- | --- |
-| `shared/commands.json` | Single canonical source of truth for version (`0.3.0`), ordered `foundations` (`["code-privacy", "code-bounds", "plain-english"]`), and 16 command routes | — |
-| `shared/privacy.py` | Offline local privacy scanner, redaction engine, Git identity/history/ref/trailer auditor, archive/text scanner, and fail-closed publication gate | `policy_digest`, `load_private_config`, `init_local_config`, `redact_value`, `contains_raw_sensitive`, `is_safe_noreply_email`, `is_synthetic_email`, `scan_text`, `scan_files`, `scan_staged`, `scan_git`, `scan_archive`, `gate_publication` |
-| `shared/workflow.py` | SQLite transactional workflow coordinator (`FORMAT = 1`, `APPLICATION_ID = 1396918086`) | `run`, `main`, `FOUNDATIONS`, `SKILLS` |
-| `shared/authority.py` | Scope grants, task ownership, worker privacy handshake, project-wide privacy incident pause/resolve, explicit disclosures, and default-on map configuration | `EVENTS`, `ensure_state_defaults`, `apply`, `admit` |
+| `shared/commands.json` | Single canonical source of truth for version (`0.4.0-experimental.1`), ordered `foundations` (`["code-privacy", "code-bounds", "plain-english"]`), and 17 command routes (including `starcode-pass`; still 11 canonical skills) | — |
+| `shared/efficiency.py` | Experimental offline `/starcode-pass` read-only inventory/diff engine, verified session `context_digest`, `map_index` stale-path lookup, and local reversible `condense_output` | `context_digest`, `map_index`, `condense_output`, `starcode_pass_inventory`, `compare_passes` |
+| `shared/privacy.py` | Offline local privacy scanner, redaction engine, opt-in non-sensitive incremental cache (`scan_files(..., incremental=True)`), Git identity/history/ref/trailer auditor, archive/text scanner, and fail-closed full live publication gate | `policy_digest`, `load_private_config`, `init_local_config`, `redact_value`, `scrub_text_for_condenser`, `contains_raw_sensitive`, `is_safe_noreply_email`, `is_synthetic_email`, `scan_text`, `scan_files`, `scan_staged`, `scan_git`, `scan_archive`, `gate_publication` |
+| `shared/workflow.py` | SQLite transactional workflow coordinator (`FORMAT = 1`, `APPLICATION_ID = 1396918086`), including read-only `handoff-summary` and `passes` | `run`, `main`, `FOUNDATIONS`, `SKILLS` |
+| `shared/authority.py` | Scope grants, task ownership, worker privacy handshake, project-wide privacy incident pause/resolve, explicit disclosures, default-on map config, and sanitized `pass-record` events | `EVENTS`, `ensure_state_defaults`, `apply`, `admit` |
 | `shared/evidence.py` | Acceptance criteria, checks, root-cause findings, dispositions, revision invalidation, and sign-off (including opt-in `require_recheck`) | `OPERATIONS`, `apply` |
-| `shared/releases.py` | Official HTTPS catalog/release checks, preview-token binding, compatibility/downgrade privacy disclosures, `.star-code/*` preservation, and verified rollback | `check_update`, `list_versions`, `change_version`, `detect_installations`, `load_catalog`, `parse_version` |
-| `shared/protocol.md` | Shared multi-skill workflow guide and runnable worked JSON sequence | — |
-| `shared/*.schema.json` | JSON Schemas for `scope`, `evidence`, and `handoff` (`0.3.0`, 11 skills, 3 foundations) | — |
+| `shared/releases.py` | Official HTTPS catalog/release checks (excluding `experimental` builds from default `update`/`upgrade`), preview-token binding, compatibility/downgrade privacy disclosures, `.star-code/*` preservation, and verified rollback | `check_update`, `list_versions`, `change_version`, `detect_installations`, `load_catalog`, `parse_version` |
+| `shared/protocol.md` | Shared multi-skill workflow guide, worked JSON sequence, and `/starcode-pass` read-only assessment protocol | — |
+| `shared/*.schema.json` | JSON Schemas for `scope`, `evidence`, and `handoff` (`0.4.0-experimental.1`, 11 skills, 3 foundations) | — |
 
 ### Adapters (`adapters/`)
 
@@ -71,6 +72,7 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 | `docs/install.js`, `docs/examples.js` | Interactive tab/copy/drag controls and 3-question onboarding demo |
 | `docs/install-star-code.py`, `docs/install.txt`, `docs/install-prompt.txt` | Pinned isolated installer helper and one-prompt install recipe |
 | `docs/releases.json` | Official SHA-256-pinned release catalog (`v0.3`, `v0.2.1`, `v0.2`, `0.1.0-beta.3`, `0.1.0-beta.2`) |
+| `tools/stage_testing_site.py` & `tools/test_stage_testing_site.py` | Unified three-channel GitHub Pages staging tool (`/` Stable, `/testing/` Testing, `/experimental/` Experimental) and offline loopback verification suite |
 | `tools/check_public.py` | Strict public checkout, archive, CSP/HTML allowlist, digest parity, and privacy auditor (map drift audited in `tests/test_privacy.py`) |
 | `tools/pack_manual.py` | Reproducible offline kit builder for Antigravity, Claude Code, Codex, and OpenCode |
 
@@ -80,8 +82,9 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 
 - **Local files read/written inside a target project:**
   - `.star-code/profile.sqlite3` (only created/updated when the owner runs `start --save`).
-  - `.star-code/workflow.sqlite3` (only created/updated via `workflow init` / `apply`; rejects raw emails, credentials, private keys, private URLs, and local home paths in privacy incident records).
+  - `.star-code/workflow.sqlite3` (only created/updated via `workflow init` / `apply`; stores `/starcode-pass` records in the same journal and rejects raw emails, credentials, private keys, private URLs, local paths, and configured private terms).
   - `.star-code/privacy.json` (optional user-local config created only by `privacy init-config` with mode `0600`; never shipped in bundles or adapters; protected during upgrades/rollbacks).
+  - `.star-code/privacy-cache.json` (optional mode-`0600` non-sensitive file-hash cache created only by `privacy scan --incremental`; stores zero private terms or findings and is never trusted by `privacy gate`).
   - `.star-code-install-<adapter>.json` (signed installation receipt managed by `install.py` and `shared/releases.py`).
 - **Outbound network access:**
   - `shared/privacy.py`, `shared/workflow.py`, `shared/authority.py`, `shared/evidence.py`, `install.py`, `pack.py`, `adapters/*`, and all skills perform **zero** network calls.
@@ -95,6 +98,7 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 | Subsystem | Verification Command |
 | --- | --- |
 | Code Privacy scanner, worker handshake, incident pause & default maps | `python3 -B -m unittest tests/test_privacy.py -v` |
+| Experimental `/starcode-pass`, incremental privacy cache, map-index & output condenser | `python3 -B -m unittest tests/test_efficiency.py -v && python3 -B tests/efficiency_bench.py` |
 | Workflow journal, grants, evidence, concurrency & worked protocol | `python3 -B -m unittest tests/test_workflow.py -v` |
 | All 5 adapters & `--foundations-only` parity | `python3 -B -m unittest tests/test_antigravity.py tests/test_chatgpt.py tests/test_claude.py tests/test_opencode.py tests/test_package.py -v` |
 | Installer, rollback, learning game & release lifecycle | `python3 -B -m unittest tests/test_install.py tests/test_overhaul.py tests/test_v02.py -v` |

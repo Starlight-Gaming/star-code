@@ -1,4 +1,6 @@
-# Star Code (`v0.3`)
+# Star Code (`v0.4-experimental` — The Efficiency Update)
+
+> **Experimental channel (`Experimental` branch):** Active development (`0.4.0-experimental.1`). Has **not** entered formal `Testing` or received an independent privacy/security audit. For recommended releases use **`main` (Stable)**; for release candidates undergoing audit use **`Testing`**.
 
 Bring your idea. Star Code helps you decide what to build, protect your privacy, understand the code, and check whether the result actually works. You can start with one question, ask for a candid review, or use the whole workflow.
 
@@ -43,6 +45,7 @@ Select some code and ask **“Explain this code in my project.”** You’ll see
 | `bounds` | Current scope, permissions, default project map policy, owners and holds |
 | `explain` | Your original selection (when safe) and a grounded plain-English explanation |
 | `hygiene` | A protected inventory and recovery plan for authorized cleanup |
+| `starcode-pass` | Coordinated read-only project assessment (`quick`, `comprehensive`, `followup`) with coverage limits and optional roadmap |
 | `compression` | Comparable footprint measurements, archive privacy check and quality/speed verification |
 | `quality` | One coordinated pass with an owner and evidence for each stage |
 | `status` | Recorded progress, privacy state, open findings and the revision checked |

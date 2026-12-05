@@ -18,13 +18,13 @@ import pack
 
 
 BUNDLE = "docs/star-code-beta.zip"
-BUNDLE_SHA256 = "51754a2d15b382833e2c21f0fc60a252c3564e9599e6234ecef186e32bc4b947"
+BUNDLE_SHA256 = "d85fc97a2d694d9e718dca6c9813f256caeab8862ec131307e7b91458ea20132"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
 SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
-READER_SHA256 = "f5ae895d2bf21889b7eb99debfaeb397579fb53f95926a837870867ccfe7a266"
+READER_SHA256 = "3facf5e1f19fc69774153045f31003254e3c008c5adffe8d079e16f29d66caed"
 EXAMPLES_SCRIPT = "docs/examples.js"
 EXAMPLES_SHA256 = "23cde8e25d6c1b119efa5445f2005e35748d00a027cd4fde82433fce66929cad"
 INSTALL_SCRIPT = "docs/install.js"
@@ -34,20 +34,23 @@ INSTALL_PROMPT = "docs/install-prompt.txt"
 RELEASES_CATALOG = "docs/releases.json"
 INSTALL_SHA256 = {
     INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
-    INSTALL_HELPER: "bceafdc03b7e7503326b13296fa67b0d419fe6e37a0499bab391ee23c71fb227",
-    INSTALL_RECIPE: "683f91f4490c916acf4e3535ff66ef84bff9e5998e38d403da316e4787521e84",
-    RELEASES_CATALOG: "5ee8eac3bb541717ee1b868ae9ef31714fc78825070895164616f8d831bd32d7",
+    INSTALL_HELPER: "56733622234edb114b0261a548eeb8342e63980ea46b1b422f694f09db77bb92",
+    INSTALL_RECIPE: "45113721bff93fdf5b2fd00644ebfd39047fb6f3178c492deb31774e3024b63d",
+    RELEASES_CATALOG: "cb40d56809c4e91a335dd990cc8c81b7a6b0e3ebff1201e3a954420886022433",
 }
-SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
-PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
+SITE_ROOT = "https://starlight-gaming.github.io/star-code/experimental/"
+PROMPT_TEXT = (
+    "Install Star Code EXPERIMENTAL (v0.4-experimental — unvalidated active development, not formally tested) "
+    f"in this project using the opt-in Experimental setup at {SITE_ROOT}install.txt"
+)
 PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
                 "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
                 "tools/stage_testing_site.py", "tools/test_stage_testing_site.py",
                 ".github/workflows/pages.yml",
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT, RELEASES_CATALOG}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
-MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.3-manual.1"
-SITE_LINKS = {REPOSITORY, "index.html", "star-code-beta.zip", "code.html", "testing/", "experimental/"} | {
+EXPERIMENTAL_BRANCH = REPOSITORY + "/tree/Experimental"
+SITE_LINKS = {REPOSITORY, EXPERIMENTAL_BRANCH, "../", "../testing/", "index.html", "star-code-beta.zip", "code.html"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
@@ -95,12 +98,15 @@ class SiteCheck(HTMLParser):
             self.allowed_tags = self.allowed_tags | {"aside", "input", "label", "noscript"}
             self.allowed_attrs = self.allowed_attrs | set("aria-controls aria-current autocapitalize autocomplete for "
                                                          "placeholder role spellcheck tabindex type".split())
-            self.links = SITE_LINKS | {"index.html", "index.html#first-chat", "index.html#privacy", "index.html#maps", "index.html#setup"}
+            self.links = SITE_LINKS | {
+                "index.html", "index.html#first-chat", "index.html#roadmap",
+                "index.html#efficiency", "index.html#maps", "index.html#verification", "index.html#setup",
+            }
             self.links |= {f"code.html?file={name}" for name in release_names}
         else:
             self.allowed_tags = self.allowed_tags | {"article", "button", "dialog", "label", "li", "noscript", "textarea", "ul"}
             self.allowed_attrs = self.allowed_attrs | set("aria-controls aria-describedby draggable for hidden readonly role rows spellcheck tabindex type".split())
-            self.links = SITE_LINKS | {"install-prompt.txt", MANUAL_RELEASE} | {f"code.html?file={name}" for name in release_names}
+            self.links = SITE_LINKS | {"install-prompt.txt"} | {f"code.html?file={name}" for name in release_names}
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -145,7 +151,7 @@ class SiteCheck(HTMLParser):
                 allowed = tag == "a" and (value in self.links or (value or "").startswith("#"))
                 if not allowed and (tag != "link" or values.get("rel") != "stylesheet" or value != "style.css"):
                     raise ValueError("Unexpected link on the public page")
-                if value == MANUAL_RELEASE:
+                if value == EXPERIMENTAL_BRANCH:
                     self.manual_link_count += 1
         if tag == "meta" and "http-equiv" in values:
             if ((values["http-equiv"] or "").lower() != "content-security-policy" or
@@ -175,8 +181,8 @@ class SiteCheck(HTMLParser):
         super().close()
         if not self.policy_seen or self.script_count != len(self.required_scripts):
             raise ValueError("Missing content policy or incorrect script count on the public page")
-        if not self.reader and self.manual_link_count != 1:
-            raise ValueError("Homepage must link to the manual release exactly once")
+        if not self.reader and self.manual_link_count < 1:
+            raise ValueError("Experimental homepage must link to the GitHub Experimental branch")
         if self.in_prompt or self.page_prompt != self.expected_prompt:
             raise ValueError("Displayed prompt differs from the reviewed download")
         image = SITE_ROOT + "share-card.jpg"
@@ -265,22 +271,23 @@ def audit(root, private_terms):
             recipe = json.loads(data)
             helper = {"url": SITE_ROOT + "install-star-code.py", "sha256": INSTALL_SHA256[INSTALL_HELPER]}
             package = {"url": SITE_ROOT + "star-code-beta.zip", "sha256": BUNDLE_SHA256,
-                       "version": "v0.3", "bytes": len(blob)}
+                       "version": "v0.4-experimental", "bytes": len(blob)}
             if recipe.get("helper") != helper or recipe.get("package") != package:
-                raise ValueError("Install recipe must pin the official helper and reviewed release")
+                raise ValueError("Install recipe must pin the Experimental helper and reviewed archive")
             command = recipe.get("command", "")
             if (set(re.findall(r"https?://[\w./-]+", command, re.I)) != {helper["url"]} or
                     set(re.findall(r"\b[a-f0-9]{64}\b", command)) != {helper["sha256"]}):
                 raise ValueError("Install command must use the reviewed helper URL and digest")
         if name == RELEASES_CATALOG:
             catalog = json.loads(data)
-            if catalog.get("format") != 1 or catalog.get("latest") != "v0.3" or not catalog.get("releases"):
-                raise ValueError("Release catalog must advertise the reviewed v0.3 release")
+            if catalog.get("format") != 1 or catalog.get("latest") != "v0.4-experimental" or not catalog.get("releases"):
+                raise ValueError("Release catalog must advertise the Experimental v0.4 build")
             top = catalog["releases"][0]
-            if (top.get("display_version") != "v0.3" or top.get("tag") != "v0.3"
-                    or top.get("version") != "0.3.0" or top.get("url") != SITE_ROOT + "star-code-beta.zip"
+            if (top.get("display_version") != "v0.4-experimental" or top.get("tag") != "v0.4.0-experimental.1"
+                    or top.get("version") != "0.4.0-experimental.1" or top.get("channel") != "experimental"
+                    or top.get("url") != SITE_ROOT + "star-code-beta.zip"
                     or top.get("sha256") != BUNDLE_SHA256 or top.get("bytes") != len(blob)):
-                raise ValueError("Release catalog top entry must pin the reviewed release archive")
+                raise ValueError("Release catalog top entry must pin the Experimental archive")
         if name == "docs/style.css":
             styles = data.replace(b'url("nebula.webp")', b"")
             if re.search(rb"(?i)@import|(?:url|image(?:-set)?|src)\s*\(|\\", styles):

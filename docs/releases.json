@@ -1,7 +1,36 @@
 {
   "format": 1,
-  "latest": "v0.3",
+  "latest": "v0.4-experimental",
   "releases": [
+    {
+      "version": "0.4.0-experimental.1",
+      "display_version": "v0.4-experimental",
+      "tag": "v0.4.0-experimental.1",
+      "date": "2026-12-05",
+      "channel": "experimental",
+      "url": "https://starlight-gaming.github.io/star-code/experimental/star-code-beta.zip",
+      "sha256": "d85fc97a2d694d9e718dca6c9813f256caeab8862ec131307e7b91458ea20132",
+      "bytes": 282508,
+      "min_python": "3.9",
+      "schema_version": 1,
+      "adapters": [
+        "antigravity",
+        "chatgpt",
+        "claude",
+        "manual",
+        "opencode"
+      ],
+      "changelog": [
+        "Added /starcode-pass coordinated read-only project assessment route across all five adapters (quick, comprehensive, and followup modes; still strictly 11 canonical skills).",
+        "Added offline context-digest, verified map-index, opt-in incremental local privacy file-hash cache (keeping privacy gate strictly full and live), local reversible log condenser, and compact workflow handoff summaries.",
+        "Excluded experimental channel builds from default /update and /upgrade selection unless explicitly opted into."
+      ],
+      "known_limitations": [
+        "Experimental development build: actively developed and has not entered formal testing or independent audit.",
+        "Live multi-trial LLM token measurements and external workflow comparisons are not yet measured; local checks do not change channel status.",
+        "Installs no automatic Git or host hooks; relies on host controls and deterministic local CLI checks."
+      ]
+    },
     {
       "version": "0.3.0",
       "display_version": "v0.3",

@@ -4,24 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Star Code v0.3 helps you build your first coding project with privacy-first guardrails, plain-English guidance, and inspectable API and code maps.">
+  <meta name="description" content="Star Code v0.4 Experimental (The Efficiency Update): active development of /starcode-pass and local efficiency tools. Not yet in formal testing or independent audit.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Star Code">
-  <meta property="og:title" content="Star Code v0.3 · Build your first coding project">
-  <meta property="og:description" content="Star Code v0.3 helps you build your first coding project with privacy-first guardrails, plain-English guidance, and inspectable API and code maps.">
-  <meta property="og:url" content="https://starlight-gaming.github.io/star-code/">
-  <meta property="og:image" content="https://starlight-gaming.github.io/star-code/share-card.jpg">
+  <meta property="og:title" content="Star Code v0.4 Experimental · The Efficiency Update">
+  <meta property="og:description" content="Star Code v0.4 Experimental (The Efficiency Update): active development of /starcode-pass and local efficiency tools. Not yet in formal testing or independent audit.">
+  <meta property="og:url" content="https://starlight-gaming.github.io/star-code/experimental/">
+  <meta property="og:image" content="https://starlight-gaming.github.io/star-code/experimental/share-card.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Star Code — Build your first coding project. A golden star and a pink heart float in a pink nebula.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Star Code v0.3 · Build your first coding project">
-  <meta name="twitter:description" content="Star Code v0.3 helps you build your first coding project with privacy-first guardrails, plain-English guidance, and inspectable API and code maps.">
-  <meta name="twitter:image" content="https://starlight-gaming.github.io/star-code/share-card.jpg">
+  <meta name="twitter:title" content="Star Code v0.4 Experimental · The Efficiency Update">
+  <meta name="twitter:description" content="Star Code v0.4 Experimental (The Efficiency Update): active development of /starcode-pass and local efficiency tools. Not yet in formal testing or independent audit.">
+  <meta name="twitter:image" content="https://starlight-gaming.github.io/star-code/experimental/share-card.jpg">
   <meta name="twitter:image:alt" content="Star Code — Build your first coding project. A golden star and a pink heart float in a pink nebula.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Star Code v0.3 · Build your first coding project</title>
+  <title>Star Code v0.4 Experimental · The Efficiency Update</title>
   <link rel="stylesheet" href="style.css">
   <script src="install.js" defer></script>
   <script src="examples.js" defer></script>
@@ -30,40 +30,254 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="masthead">
     <nav class="shell navigation" aria-label="Main navigation">
-      <a class="wordmark" href="#main" aria-label="Star Code home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
+      <a class="wordmark" href="#main" aria-label="Star Code Experimental home"><span class="mark" aria-hidden="true">✦</span>Star Code</a>
       <div class="nav-links">
-        <a href="#first-chat">Examples</a>
-        <a href="#privacy">Privacy</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="#efficiency">/starcode-pass</a>
         <a href="#maps">Maps</a>
-        <a href="#setup">Install</a>
+        <a href="#verification">Status</a>
+        <a href="#setup">Opt-in</a>
         <a href="code.html">Browse code</a>
-        <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="nav-source" href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">Experimental branch <span aria-hidden="true">↗</span></a>
       </div>
     </nav>
   </header>
-  <nav class="channel-bar channel-stable" aria-label="Release channels">
+  <nav class="channel-bar channel-experimental" aria-label="Release channels">
     <div class="shell channel-bar-inner">
       <div class="channel-links">
-        <a class="channel-pill is-active" href="index.html" aria-current="page">Stable</a>
-        <a class="channel-pill" href="testing/">Testing</a>
-        <a class="channel-pill" href="experimental/">Experimental</a>
+        <a class="channel-pill" href="../">Stable</a>
+        <a class="channel-pill" href="../testing/">Testing</a>
+        <a class="channel-pill is-active" href="index.html" aria-current="page">Experimental</a>
       </div>
-      <p class="channel-note"><strong>Stable (recommended):</strong> approved, verified releases. <a href="testing/">Testing</a> holds release candidates under audit; <a href="experimental/">Experimental</a> holds active development not yet in formal testing.</p>
+      <p class="channel-note"><strong>Experimental (active development):</strong> not yet in formal testing or independent audit. Switch to <a href="../">Stable</a> for recommended releases, or <a href="../testing/">Testing</a> for audited release candidates.</p>
     </div>
   </nav>
+  <div class="preview-banner preview-banner-experimental" role="region" aria-label="Experimental channel notice">
+    <div class="shell preview-banner-inner">
+      <p><strong>EXPERIMENTAL — Active Development (v0.4-experimental / <code>0.4.0-experimental.1</code>)</strong> · Built from the <code>Experimental</code> branch. This channel has <strong>not</strong> entered formal testing or independent audit; local developer checks do not change its status.</p>
+      <span class="banner-actions"><a href="../testing/">Go to Testing (v0.3)</a> · <a href="../">Back to Stable (v0.2.1) <span aria-hidden="true">→</span></a></span>
+    </div>
+  </div>
 
   <main id="main">
     <section class="hero" aria-labelledby="welcome">
       <img class="hero-art" src="nebula.webp" alt="" fetchpriority="high">
       <div class="shell hero-inner">
         <div class="hero-copy">
-          <h1 id="welcome">What would you love to build?</h1>
-          <p>Star Code v0.3 helps you turn an idea into a real coding project with plain-English guidance, privacy-first protection, and open inspectable maps.</p>
+          <p class="hero-badge">EXPERIMENTAL CHANNEL · NOT FORMALLY TESTED OR AUDITED</p>
+          <h1 id="welcome">v0.4 — The Efficiency Update</h1>
+          <p>Actively developed work on <code>/starcode-pass</code> and lower-overhead local workflows, keeping v0.3 Code Privacy mandatory. For everyday use, choose <a class="hero-inline-link" href="../">Stable</a> or <a class="hero-inline-link" href="../testing/">Testing</a>.</p>
           <div class="actions">
-            <a class="button" href="#first-chat">Explore examples</a>
-            <a class="browse-link" href="#privacy">Privacy &amp; maps <span aria-hidden="true">→</span></a>
-            <a class="browse-link" href="code.html">Browse the code <span aria-hidden="true">→</span></a>
+            <a class="button" href="#roadmap">View v0.4 roadmap</a>
+            <a class="browse-link" href="code.html">Inspect experimental code <span aria-hidden="true">→</span></a>
+            <a class="browse-link" href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">GitHub Experimental branch <span aria-hidden="true">↗</span></a>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="transparency" id="channels" aria-labelledby="channels-title">
+      <div class="shell">
+        <div class="section-header">
+          <p class="eyebrow">Three-channel release system</p>
+          <h2 id="channels-title">What Experimental means in plain English</h2>
+          <p class="section-lead">Star Code uses three separate branches and site channels. Nothing moves automatically between channels—promoting work from <strong>Experimental → Testing → Stable</strong> requires separate owner approval and appropriate verification.</p>
+        </div>
+        <div class="card-grid">
+          <article class="info-card">
+            <p class="status-tag tag-stable">Stable · Recommended</p>
+            <h3><code>main</code> — Approved releases</h3>
+            <p>What is released and recommended for everyday projects. Currently serving verified <strong>v0.2.1</strong> with pinned downloads and strict safety checks.</p>
+            <p class="card-action"><a href="../">Open Stable site <span aria-hidden="true">→</span></a></p>
+          </article>
+          <article class="info-card">
+            <p class="status-tag tag-testing">Testing · Under audit</p>
+            <h3><code>Testing</code> — Release candidates</h3>
+            <p>What is currently being tested, reviewed, and audited before promotion to Stable. Currently serving <strong>v0.3 — The Privacy Update</strong>.</p>
+            <p class="card-action"><a href="../testing/">Open Testing site <span aria-hidden="true">→</span></a></p>
+          </article>
+          <article class="info-card card-experimental-active">
+            <p class="status-tag tag-experimental">Experimental · You are here</p>
+            <h3><code>Experimental</code> — Active development</h3>
+            <p>Features actively being built that have <strong>not</strong> entered formal testing or independent audit. Excluded from default installation and <code>/upgrade</code> flows.</p>
+            <p class="card-action"><a href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">View branch on GitHub <span aria-hidden="true">↗</span></a></p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="maps-section" id="roadmap" aria-labelledby="roadmap-title">
+      <div class="shell">
+        <div class="section-header">
+          <p class="eyebrow">v0.4 — The Efficiency Update · Honest progress tracker</p>
+          <h2 id="roadmap-title">Development roadmap</h2>
+          <p class="section-lead">Every item below is grouped by its actual state today. Local developer tests prove code runs on synthetic fixtures only—they never substitute for formal Testing or an independent privacy and security audit.</p>
+        </div>
+        <div class="roadmap-grid">
+          <article class="info-card">
+            <p class="status-tag tag-local">Verified locally (developer checks only)</p>
+            <h3>Implemented and checked on local synthetic tests</h3>
+            <ul class="detail-list">
+              <li><code>/starcode-pass</code> command route wired across all 5 host adapters (still strictly 11 canonical skills; +0 startup bytes on Antigravity, Claude, and OpenCode).</li>
+              <li>Read-only <code>starcode-pass</code> inventory (<code>quick</code>, <code>comprehensive</code>, <code>followup</code>) with zero writes, honest coverage limits, single-journal <code>workflow pass-record</code>, previous-pass diffs, and privacy-incident precedence.</li>
+              <li><code>context-digest</code> verified session summary and <code>map-index</code> lookup with live disk stale-path checks and <code>--maps off</code> opt-out support.</li>
+              <li>Opt-in <code>privacy scan --incremental</code> non-sensitive mode-<code>0600</code> file-hash cache with full live re-checks preserved in <code>privacy gate</code>.</li>
+              <li>Local stdlib <code>condense</code> log reducer preserving errors, exit codes, and negations verbatim, plus compact <code>workflow handoff-summary</code> and experimental-channel exclusion in <code>shared/releases.py</code>.</li>
+            </ul>
+          </article>
+          <article class="info-card">
+            <p class="status-tag tag-unverified">Implemented, unverified externally</p>
+            <h3>Built on Experimental, awaiting wider verification</h3>
+            <ul class="detail-list">
+              <li>Real-session <code>/starcode-pass</code> behavior inside live Antigravity, Claude Desktop, Codex, and OpenCode GUI sessions.</li>
+              <li>Large-repository scaling behavior and proportional sampling thresholds for <code>/starcode-pass --mode quick</code> on real multi-module projects.</li>
+              <li>End-to-end upgrade and rollback paths from <code>v0.3</code> installations to <code>v0.4</code> once a formal Testing candidate exists.</li>
+            </ul>
+          </article>
+          <article class="info-card">
+            <p class="status-tag tag-progress">In progress</p>
+            <h3>Active measurement and comparison work</h3>
+            <ul class="detail-list">
+              <li>Controlled multi-trial synthetic benchmarks comparing Star Code <code>v0.3</code>, <code>v0.4 Experimental</code>, a no-plugin control, and external efficiency workflows under matched model, host, and task conditions.</li>
+              <li>Collecting real input/output token counts, repeated-read rates, tool-call counts, and trial variability without claiming unsupported percentage savings.</li>
+            </ul>
+          </article>
+          <article class="info-card">
+            <p class="status-tag tag-planned">Planned</p>
+            <h3>Required gates before promotion to Testing</h3>
+            <ul class="detail-list">
+              <li>Independent privacy and security review of incremental cache invalidation, log condensation, and <code>/starcode-pass</code> journal sanitization.</li>
+              <li>Cross-adapter regression sign-off and release-candidate packaging review.</li>
+              <li>Explicit owner approval before promoting any <code>v0.4</code> snapshot from <code>Experimental</code> into <code>Testing</code>.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="transparency" id="efficiency" aria-labelledby="efficiency-title">
+      <div class="shell">
+        <div class="section-header">
+          <p class="eyebrow">Scope &amp; architecture · Plans vs completed local code</p>
+          <h2 id="efficiency-title"><code>/starcode-pass</code> and efficiency objectives</h2>
+          <p class="section-lead">Efficiency in Star Code means doing less wasted work without weakening Code Privacy, owner authority, readability, or independent verification. Nothing adds telemetry, a second workflow database, a twelfth skill, or compulsory onboarding prompts.</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="info-card">
+            <h3><code>/starcode-pass</code> (coordinated command, not a 12th skill)</h3>
+            <p><strong>Completed locally:</strong> Explicit read-only project assessment command routed across all 5 adapters with three selectable modes—<code>quick</code> (bounded health check), <code>comprehensive</code> (full authorized inventory), and <code>followup</code> (compares a prior pass in <code>.star-code/workflow.sqlite3</code> into <code>resolved</code>, <code>unchanged</code>, <code>new</code>, and <code>regressed</code>). Makes zero edits during initial assessment and offers an optional staged roadmap only afterward.</p>
+            <p class="plan-note"><strong>Still planned:</strong> Live multi-host GUI session validation and large-repo audit trials.</p>
+          </article>
+          <article class="info-card">
+            <h3>Lower context &amp; map-first navigation</h3>
+            <p><strong>Completed locally:</strong> Compact <code>context-digest</code> session summaries, live-verified <code>map-index</code> lookups across <code>API_MAP.md</code> and <code>CODE_MAP.md</code> (flagging stale paths instead of trusting maps blindly), compact <code>workflow handoff-summary</code> for swarm workers, and +0 extra startup bytes on Antigravity, Claude, and OpenCode.</p>
+            <p class="plan-note"><strong>Still planned:</strong> Controlled multi-trial live token benchmarks against <code>v0.3</code> and no-plugin controls.</p>
+          </article>
+          <article class="info-card">
+            <h3>Incremental checks &amp; reversible condensation</h3>
+            <p><strong>Completed locally:</strong> Change-aware <code>privacy scan --incremental</code> backed by mode-<code>0600</code> non-sensitive file hashes (automatically invalidated on file, policy, or config changes, while <code>privacy gate</code> always runs a full live scan before publication) and offline <code>condense</code> log summarization that retains errors, exit codes, and negations verbatim.</p>
+            <p class="plan-note"><strong>Still planned:</strong> Independent security review of cache invalidation and redaction edge cases.</p>
+          </article>
+        </div>
+
+        <div class="source-links" aria-label="Inspect Experimental v0.4 source files">
+          <a class="pill-link" href="code.html?file=shared/efficiency.py">shared/efficiency.py <span aria-hidden="true">→</span></a>
+          <a class="pill-link" href="code.html?file=shared/privacy.py">shared/privacy.py <span aria-hidden="true">→</span></a>
+          <a class="pill-link" href="code.html?file=shared/protocol.md">shared/protocol.md <span aria-hidden="true">→</span></a>
+          <a class="pill-link" href="code.html?file=tests/test_efficiency.py">tests/test_efficiency.py <span aria-hidden="true">→</span></a>
+          <a class="pill-link" href="code.html?file=tests/efficiency_bench.py">tests/efficiency_bench.py <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="maps-section" id="maps" aria-labelledby="maps-title">
+      <div class="shell">
+        <div class="section-header">
+          <p class="eyebrow">Release-pinned to 0.4.0-experimental.1</p>
+          <h2 id="maps-title">Experimental API Map &amp; Code Map</h2>
+          <p class="section-lead">These maps reflect the actual source tree packaged in this Experimental snapshot (<code>0.4.0-experimental.1</code>) and open directly inside the SHA-256-verified source browser.</p>
+        </div>
+
+        <div class="map-columns">
+          <article class="map-card">
+            <div class="map-card-head">
+              <h3>API Map (<code>API_MAP.md</code>)</h3>
+              <a class="map-source-link" href="code.html?file=API_MAP.md">Open full API_MAP.md <span aria-hidden="true">↗</span></a>
+            </div>
+            <p class="map-summary">Stable Core contracts carried from v0.3 alongside clearly marked Experimental v0.4 CLI and Python contracts.</p>
+            <ul class="map-list">
+              <li><strong>New Experimental CLI (<code>starcode.py</code>):</strong> <code>starcode-pass</code> (<code>--mode quick|comprehensive|followup</code>), <code>context-digest</code>, <code>map-index</code>, <code>condense</code>, <code>privacy scan --incremental</code>, and <code>workflow pass-record|passes|handoff-summary</code>. <a href="code.html?file=starcode.py">Source ↗</a></li>
+              <li><strong>Efficiency Module (<code>shared/efficiency.py</code>):</strong> <code>context_digest</code>, <code>map_index</code>, <code>condense_output</code>, <code>starcode_pass_inventory</code>, <code>compare_passes</code>. <a href="code.html?file=shared/efficiency.py">Source ↗</a></li>
+              <li><strong>Privacy &amp; Journal (<code>shared/privacy.py</code>, <code>shared/workflow.py</code>):</strong> Incremental local file-hash cache + full live <code>gate_publication</code>; single-journal <code>pass-record</code> blocked during active privacy incidents. <a href="code.html?file=shared/workflow.py">Source ↗</a></li>
+              <li><strong>Channel Safety (<code>shared/releases.py</code>):</strong> Excludes <code>channel == "experimental"</code> from default <code>update</code>/<code>upgrade</code> selection and appends explicit experimental disclosures. <a href="code.html?file=shared/releases.py">Source ↗</a></li>
+            </ul>
+          </article>
+
+          <article class="map-card">
+            <div class="map-card-head">
+              <h3>Code Map (<code>CODE_MAP.md</code>)</h3>
+              <a class="map-source-link" href="code.html?file=CODE_MAP.md">Open full CODE_MAP.md <span aria-hidden="true">↗</span></a>
+            </div>
+            <p class="map-summary">Experimental module layout, storage/privacy boundaries, and exact verification commands.</p>
+            <ul class="map-list">
+              <li><strong>Still 11 Canonical Skills (<code>skills/</code>):</strong> 3 mandatory foundations (<code>code-privacy</code> → <code>code-bounds</code> → <code>plain-english</code>) + 8 specialists; <code>/starcode-pass</code> is a coordinated route in <code>shared/commands.json</code> (17 routes total). <a href="code.html?file=shared/commands.json">Registry ↗</a></li>
+              <li><strong>Host Adapters (<code>adapters/</code>):</strong> All 5 adapters project <code>starcode-pass</code> (including native <code>.claude/commands/starcode-pass.md</code> and <code>.opencode/commands/starcode-pass.md</code>). <a href="code.html?file=adapters/common.py">Common ↗</a></li>
+              <li><strong>Local Files Only:</strong> Optional <code>.star-code/privacy-cache.json</code> (mode <code>0600</code>, non-sensitive file hashes only) alongside <code>profile.sqlite3</code>, <code>workflow.sqlite3</code>, and <code>privacy.json</code>. <a href="code.html?file=PRIVACY.md">PRIVACY.md ↗</a></li>
+              <li><strong>Inspect Key Files:</strong> <a href="code.html?file=CHANGELOG.md">CHANGELOG.md</a> · <a href="code.html?file=LICENSE">MIT LICENSE</a> · <a href="code.html?file=package-files.json">package-files.json</a> · <a href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">GitHub Experimental ↗</a>.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="transparency" id="verification" aria-labelledby="verification-title">
+      <div class="shell">
+        <div class="section-header">
+          <p class="eyebrow">Changelog, limits &amp; local-only measurements</p>
+          <h2 id="verification-title">Verification results &amp; known limitations</h2>
+          <p class="section-lead"><strong>Important:</strong> Everything below reflects <strong>local developer checks only</strong>. This build has <strong>not</strong> passed formal Testing or an independent privacy/security audit, and local checks do not promote it out of Experimental.</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="info-card">
+            <h3>Experimental changelog</h3>
+            <ul class="detail-list">
+              <li>Added <code>/starcode-pass</code> coordinated read-only assessment across all 5 adapters (<code>quick</code>, <code>comprehensive</code>, <code>followup</code>; no 12th skill).</li>
+              <li>Added <code>context-digest</code>, live-verified <code>map-index</code>, opt-in <code>privacy scan --incremental</code>, local reversible <code>condense</code>, and <code>workflow handoff-summary</code>.</li>
+              <li>Excluded <code>experimental</code> builds from default <code>/update</code> and <code>/upgrade</code> flows in <code>shared/releases.py</code>.</li>
+            </ul>
+            <p class="card-action"><a href="code.html?file=CHANGELOG.md">Read full CHANGELOG.md <span aria-hidden="true">→</span></a></p>
+          </article>
+          <article class="info-card">
+            <h3>Known limitations</h3>
+            <ul class="detail-list">
+              <li><strong>Not formally tested or audited:</strong> Independent privacy/security review and formal release-candidate testing have not started.</li>
+              <li><strong>Live LLM token trials not yet measured:</strong> Multi-trial host token counts and external workflow comparisons are pending.</li>
+              <li><strong>No automatic host or Git hooks:</strong> Relies on host controls and explicit local CLI checks; local privacy scanning is separate from your host AI provider's data handling.</li>
+            </ul>
+          </article>
+          <article class="info-card">
+            <h3>Local developer checks (synthetic)</h3>
+            <ul class="detail-list">
+              <li><strong>Startup parity:</strong> Antigravity <code>7,993</code> B (+0), Claude <code>8,187</code> B (+0), OpenCode <code>8,058</code> B (+0), Codex <code>9,446</code> B (+71 B for route line).</li>
+              <li><strong>Incremental local scan (81 synthetic files):</strong> Full live scan vs warm incremental cache hits (<code>81/81</code> hits, invalidates on file/policy/config edits; <code>privacy gate</code> stays full live).</li>
+              <li><strong>Output condenser (120 synthetic lines):</strong> Condensed to <code>4</code> lines (<code>4,693</code> B → <code>179</code> B) with failure line &amp; exit code preserved verbatim.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="disclosure-stack">
+          <details>
+            <summary>Reproduce the local Experimental developer checks yourself</summary>
+            <div class="disclosure-body">
+              <pre><code>python3 -B -m unittest tests/test_efficiency.py -v
+python3 -B tests/efficiency_bench.py
+python3 -B -m unittest discover -s tests -v
+python3 -B pack.py verify --strict-repro docs/star-code-beta.zip
+python3 -B starcode.py --project . privacy gate --archive docs/star-code-beta.zip --json</code></pre>
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -71,14 +285,14 @@
     <section class="conversation" id="first-chat" aria-labelledby="conversation-title">
       <div class="shell journey">
         <div class="journey-intro">
-          <h2 id="conversation-title">Start with a conversation</h2>
-          <p>Pick an example and try it.</p>
+          <h2 id="conversation-title">Beginner-friendly flow stays intact</h2>
+          <p>Efficiency work never removes Star Code’s welcoming onboarding or plain-English help.</p>
         </div>
         <div class="example-gallery">
           <div class="example-tabs" id="example-tabs" role="tablist" aria-label="Example chats" hidden>
             <button type="button" id="tab-start" role="tab" aria-controls="example-start">Start a project</button>
             <button type="button" id="tab-understand" role="tab" aria-controls="example-understand">Understand code</button>
-            <button type="button" id="tab-check" role="tab" aria-controls="example-check">Check your work</button>
+            <button type="button" id="tab-check" role="tab" aria-controls="example-check">Run /starcode-pass</button>
           </div>
           <figure class="chat-example" id="example-start">
             <figcaption>Example chat<span> · Start a project</span></figcaption>
@@ -112,151 +326,26 @@
                 <p>This shows the greeting “Hello!” on the screen.</p>
               </div>
             </details>
-            <details class="demo-exchange">
-              <summary class="message person">
-                <span class="speaker">You</span>
-                <span class="prompt-line">Try a quick code guessing game (optional)<span class="reply-action"><span class="send-label">Try</span><span class="hide-label">Hide reply</span></span></span>
-              </summary>
-              <div class="message assistant">
-                <span class="speaker"><span aria-hidden="true">✦</span> Star Code · Illustrative game</span>
-                <pre><code>total = 3 + 2
-print(total)</code></pre>
-                <p>What will this do? Pick an option or skip anytime—no grades and no edits to your files. Here it adds 3 and 2, then prints 5.</p>
-              </div>
-            </details>
           </figure>
 
           <figure class="chat-example" id="example-check">
-            <figcaption>Example chat<span> · Check your work</span></figcaption>
+            <figcaption>Example chat<span> · /starcode-pass (read-only)</span></figcaption>
             <details class="demo-exchange">
               <summary class="message person">
                 <span class="speaker">You</span>
-                <span class="prompt-line">Can you check if it works?<span class="reply-action"><span class="send-label">Send</span><span class="hide-label">Hide reply</span></span></span>
+                <span class="prompt-line"><code class="typed-command">/starcode-pass</code><span class="reply-action"><span class="send-label">Send</span><span class="hide-label">Hide reply</span></span></span>
               </summary>
               <div class="message assistant">
-                <span class="speaker"><span aria-hidden="true">✦</span> Star Code · Example results</span>
+                <span class="speaker"><span aria-hidden="true">✦</span> Star Code · Read-only inventory</span>
                 <ul class="demo-checks">
-                  <li>The app opened.</li>
-                  <li>“Hello!” appeared on the screen.</li>
-                  <li>Closing and reopening the app worked.</li>
+                  <li>Zero files modified (read-only assessment).</li>
+                  <li>Choose quick health check, comprehensive inventory, or follow-up comparison.</li>
+                  <li>Optional staged roadmap offered only after reporting findings and coverage limits.</li>
                 </ul>
-                <p>Your greeting appears even after you reopen the app.</p>
+                <p>Implementation begins only if you approve a specific scope.</p>
               </div>
             </details>
           </figure>
-        </div>
-      </div>
-    </section>
-
-    <section class="transparency" id="privacy" aria-labelledby="privacy-title">
-      <div class="shell">
-        <div class="section-header">
-          <p class="eyebrow">Star Code v0.3 · The Privacy Update</p>
-          <h2 id="privacy-title">Code Privacy, open to inspect</h2>
-          <p class="section-lead"><strong>Code Privacy</strong> is Star Code’s eleventh canonical skill and the first mandatory foundation loaded on every supported host—before Code Bounds and Plain English, including in <code>--foundations-only</code> mode. Every check runs locally using Python’s standard library with zero telemetry, zero hidden uploads, and zero third-party dependencies.</p>
-        </div>
-
-        <div class="card-grid">
-          <article class="info-card">
-            <h3>Anonymous publication by default</h3>
-            <p>Autonomous work uses an owner-verified pseudonym or organization identity and a privacy-safe noreply address. Permission to push or publish never authorizes disclosing real identity, while legitimate contributor attribution and license notices stay intact.</p>
-          </article>
-          <article class="info-card">
-            <h3>Fail-closed local publication gate</h3>
-            <p><code>starcode.py --project . privacy gate</code> checks files, filenames, staged diffs, Git author and committer metadata, messages, co-author trailers, branch/tag refs, reachable history, PR/release text, and ZIP archives. If identity is unsafe or any required check cannot run, outward publication is held.</p>
-          </article>
-          <article class="info-card">
-            <h3>Project-wide incident pause</h3>
-            <p>Ambiguous matches are flagged as <code>suspected</code> for local review without false alarms. A <strong>confirmed</strong> leak immediately pauses the entire project in <code>.star-code/workflow.sqlite3</code>—blocking workers, automations, and stale receipts while preserving work until explicit owner direction and resume approval.</p>
-          </article>
-        </div>
-
-        <div class="disclosure-stack">
-          <details>
-            <summary>Exact data inputs, local storage, network behavior &amp; limits</summary>
-            <div class="disclosure-body">
-              <ul class="detail-list">
-                <li><strong>Read-only by default:</strong> Inspects only project-relative UTF-8 files, local Git metadata/history, or user-supplied text and ZIP archives. Matched values are redacted (<code>[REDACTED:category:hash]</code>) unless the verified owner explicitly requests <code>--reveal</code>.</li>
-                <li><strong>Private local configuration:</strong> Optional project-local private terms live in <code>.star-code/privacy.json</code> (mode <code>0600</code>, never shipped in bundles) or via <code>--private-terms-stdin</code>. The workflow store rejects raw emails, credentials, keys, local paths, private URLs, labeled phones/addresses, and configured private terms across authority/privacy events, and blocks all authority and evidence writes while an incident is active.</li>
-                <li><strong>Zero telemetry vs host AI handling:</strong> <code>shared/privacy.py</code> makes zero network calls. Only explicit user-run <code>/update</code>, <code>/upgrade</code>, and <code>/versions</code> commands contact official GitHub Pages/Releases URLs. Your host AI provider’s own prompt and session handling remains separate from Star Code’s local scanner.</li>
-                <li><strong>Honest enforcement boundaries:</strong> Star Code installs no automatic Git or host hooks, skips binary files/images/blobs over 1 MiB (listed in <code>coverage.skipped</code>), cannot detect unconfigured personal names, and cannot make a public hosting account anonymous through Git metadata alone.</li>
-              </ul>
-            </div>
-          </details>
-          <details>
-            <summary>Reproduce the offline synthetic privacy tests yourself</summary>
-            <div class="disclosure-body">
-              <pre><code>python3 -B -m unittest tests/test_privacy.py -v
-python3 -B -m unittest discover -s tests -v
-python3 -B pack.py verify --strict-repro docs/star-code-beta.zip
-python3 -B starcode.py --project . privacy gate --archive docs/star-code-beta.zip --json</code></pre>
-            </div>
-          </details>
-        </div>
-
-        <div class="source-links" aria-label="Inspect Code Privacy source files">
-          <a class="pill-link" href="code.html?file=PRIVACY.md">Read PRIVACY.md <span aria-hidden="true">→</span></a>
-          <a class="pill-link" href="code.html?file=skills/code-privacy/SKILL.md">Code Privacy skill <span aria-hidden="true">→</span></a>
-          <a class="pill-link" href="code.html?file=shared/privacy.py">Scanner source (shared/privacy.py) <span aria-hidden="true">→</span></a>
-          <a class="pill-link" href="code.html?file=tests/test_privacy.py">Synthetic tests (tests/test_privacy.py) <span aria-hidden="true">→</span></a>
-        </div>
-      </div>
-    </section>
-
-    <section class="maps-section" id="maps" aria-labelledby="maps-title">
-      <div class="shell">
-        <div class="section-header">
-          <p class="eyebrow">Default project maps · Release-pinned v0.3</p>
-          <h2 id="maps-title">API Map &amp; Code Map</h2>
-          <p class="section-lead">Code Bounds keeps proportional, incrementally maintained <code>API_MAP.md</code> and <code>CODE_MAP.md</code> enabled by default for supported projects (with explicit per-project opt-out via <code>--maps off</code>). Below are Star Code’s own verified v0.3 maps—clickable straight into the SHA-256-verified release source.</p>
-        </div>
-
-        <div class="map-columns">
-          <article class="map-card">
-            <div class="map-card-head">
-              <h3>API Map (<code>API_MAP.md</code>)</h3>
-              <a class="map-source-link" href="code.html?file=API_MAP.md">Open full API_MAP.md <span aria-hidden="true">↗</span></a>
-            </div>
-            <p class="map-summary">Caller-facing public contracts, stability tiers, exit codes, error behavior, ownership, and minimal synthetic usage examples.</p>
-            <ul class="map-list">
-              <li><strong>Portable CLI (<code>starcode.py</code>):</strong> <code>privacy</code> (<code>scan|staged|git|text|archive|gate|init-config</code>), <code>start</code>, <code>profile</code>, <code>explain</code>, <code>learn</code>, <code>workflow</code>, <code>audit</code>, <code>status</code>, <code>update</code>, <code>upgrade</code>, <code>versions</code>, plus 11 skill routes. <a href="code.html?file=starcode.py">Source ↗</a></li>
-              <li><strong>Privacy Scanner (<code>shared/privacy.py</code>):</strong> <code>policy_digest</code>, <code>load_private_config</code>, <code>init_local_config</code>, <code>scan_text</code>, <code>scan_files</code>, <code>scan_staged</code>, <code>scan_git</code>, <code>scan_archive</code>, <code>gate_publication</code>. <a href="code.html?file=shared/privacy.py">Source ↗</a></li>
-              <li><strong>Workflow Journal (<code>shared/workflow.py</code>):</strong> Atomic SQLite <code>run(project, command, payload)</code> supporting worker <code>privacy-init</code>, <code>privacy-incident</code>, <code>privacy-resolve</code>, <code>privacy-disclosure</code>, <code>map-config</code>, grants, evidence, and sign-off. <a href="code.html?file=shared/workflow.py">Source ↗</a></li>
-              <li><strong>Installer &amp; Adapters (<code>install.py</code>, <code>adapters/*.py</code>):</strong> Receipt-backed <code>apply()</code> with rollback, deterministic <code>render(bundle, include_onboarding=...)</code> across all 5 hosts, and verified <code>shared/releases.py</code> lifecycle APIs. <a href="code.html?file=install.py">Source ↗</a></li>
-            </ul>
-            <details>
-              <summary>Expand stability tiers &amp; exit-code contract</summary>
-              <div class="disclosure-body">
-                <ul class="detail-list">
-                  <li><strong>Stable Core:</strong> CLI commands, <code>shared/privacy.py</code>, <code>shared/workflow.py</code> (<code>FORMAT = 1</code>), <code>install.py</code>, <code>pack.py</code>, <code>shared/releases.py</code>, and all 5 adapters.</li>
-                  <li><strong>Deterministic exit codes:</strong> <code>0</code> clean/allowed, <code>3</code> fail-closed hold or confirmed privacy block, <code>2</code> invalid input or storage error (release commands exit <code>1</code> on blocked/failed update).</li>
-                </ul>
-              </div>
-            </details>
-          </article>
-
-          <article class="map-card">
-            <div class="map-card-head">
-              <h3>Code Map (<code>CODE_MAP.md</code>)</h3>
-              <a class="map-source-link" href="code.html?file=CODE_MAP.md">Open full CODE_MAP.md <span aria-hidden="true">↗</span></a>
-            </div>
-            <p class="map-summary">Internal architecture layers, module ownership, data/network boundaries, and the subsystem-to-verification command matrix.</p>
-            <ul class="map-list">
-              <li><strong>Canonical Skills (<code>skills/</code>):</strong> 3 mandatory foundations loaded in order (<code>code-privacy</code> → <code>code-bounds</code> → <code>plain-english</code>) + 8 specialists (<code>cross-code</code>, <code>code-design</code>, <code>code-structure</code>, <code>clean-code</code>, <code>code-tester</code>, <code>code-requests</code>, <code>code-hygiene</code>, <code>code-compression</code>). <a href="code.html?file=shared/commands.json">Registry ↗</a></li>
-              <li><strong>Shared Runtime (<code>shared/</code>):</strong> Single registry (<code>commands.json</code>), privacy engine (<code>privacy.py</code>), coordinator state &amp; incident pause (<code>authority.py</code>, <code>evidence.py</code>, <code>workflow.py</code>), JSON schemas, and release updater (<code>releases.py</code>). <a href="code.html?file=shared/authority.py">Authority ↗</a></li>
-              <li><strong>Host Adapters (<code>adapters/</code>):</strong> Shared canonical foundation loader (<code>common.py</code>) + Antigravity, Claude (local + upload ZIP), ChatGPT/Codex, OpenCode, and Manual renderers. <a href="code.html?file=adapters/common.py">Common ↗</a></li>
-              <li><strong>Packaging &amp; Release Transparency:</strong> <code>pack.py</code> reproducible ZIP + <code>MANIFEST.sha256</code>, MIT <code>LICENSE</code>, <code>CHANGELOG.md</code>, and strict static site checks. <a href="code.html?file=pack.py">Packager ↗</a></li>
-            </ul>
-            <details>
-              <summary>Expand storage &amp; verification shortcuts</summary>
-              <div class="disclosure-body">
-                <ul class="detail-list">
-                  <li><strong>Project-local files only:</strong> <code>.star-code/profile.sqlite3</code> (consent-saved choices), <code>.star-code/workflow.sqlite3</code> (redacted journal), <code>.star-code/privacy.json</code> (optional mode-0600 private terms), and signed <code>.star-code-install-*.json</code> receipts.</li>
-                  <li><strong>Inspect key release files:</strong> <a href="code.html?file=LICENSE">MIT LICENSE</a> · <a href="code.html?file=CHANGELOG.md">CHANGELOG.md</a> · <a href="code.html?file=shared/protocol.md">shared/protocol.md</a> · <a href="code.html?file=package-files.json">package-files.json</a>.</li>
-                </ul>
-              </div>
-            </details>
-          </article>
         </div>
       </div>
     </section>
@@ -264,21 +353,21 @@ python3 -B starcode.py --project . privacy gate --archive docs/star-code-beta.zi
     <section class="setup" id="setup" aria-labelledby="prompt-title">
       <div class="shell split">
         <div class="section-copy">
-          <h2 id="prompt-title">Install with one prompt</h2>
-          <p>Open your project folder in your coding assistant. Copy the prompt and send it in that project’s chat. You can also drag it into a chat that accepts dropped text.</p>
-          <p class="prompt-requirements">Current version: <strong>v0.3</strong> (11 skills, 3 mandatory foundations starting with Code Privacy). Once installed, use <code>/privacy</code> (or <code>starcode.py --project . privacy gate</code>) before publishing, <code>/update</code> to check for newer releases read-only, <code>/upgrade</code> to preview and install with your approval, or <code>/versions</code> to switch to a compatible version (including older releases, with pre-v0.3 privacy disclosures). Nothing updates without your permission.</p>
-          <p class="prompt-requirements">Setup needs a project folder on your computer, Python 3.9 or later, and your permission to download Star Code and add its files.</p>
+          <p class="status-tag tag-experimental">Opt-in only · Unvalidated Experimental build</p>
+          <h2 id="prompt-title">Opt-in Experimental setup</h2>
+          <p><strong>Not recommended for production projects.</strong> Experimental builds are excluded from default Stable and Testing installation and <code>/upgrade</code> flows. Use this prompt only in a disposable test project if you intentionally want to try <code>0.4.0-experimental.1</code>.</p>
+          <p class="prompt-requirements">Pinned strictly to this Experimental channel’s own SHA-256-verified artifacts (separate from <a href="../">Stable v0.2.1</a> and <a href="../testing/">Testing v0.3</a>). Requires Python 3.9+ and your explicit approval.</p>
         </div>
         <div class="prompt-kit">
           <div class="prompt-source">
             <div class="prompt-labels">
-              <label for="install-prompt">Install prompt</label>
+              <label for="install-prompt">Opt-in Experimental prompt (unvalidated)</label>
               <span id="drag-prompt" draggable="true" hidden><span aria-hidden="true">⠿</span> Drag prompt</span>
             </div>
-            <textarea id="install-prompt" readonly rows="3" spellcheck="false">Install Star Code in this project using the official setup at https://starlight-gaming.github.io/star-code/install.txt</textarea>
+            <textarea id="install-prompt" readonly rows="3" spellcheck="false">Install Star Code EXPERIMENTAL (v0.4-experimental — unvalidated active development, not formally tested) in this project using the opt-in Experimental setup at https://starlight-gaming.github.io/star-code/experimental/install.txt</textarea>
           </div>
           <div class="prompt-actions">
-            <button class="button copy-prompt" id="copy-prompt" type="button" hidden>Copy install prompt</button>
+            <button class="button copy-prompt" id="copy-prompt" type="button" hidden>Copy Experimental prompt</button>
             <a href="install-prompt.txt" download>Download prompt <span aria-hidden="true">↓</span></a>
           </div>
           <p id="prompt-status" role="status"></p>
@@ -289,18 +378,23 @@ python3 -B starcode.py --project . privacy gate --archive docs/star-code-beta.zi
     <section class="manual-setup" id="manual-setup" aria-labelledby="setup-title">
       <div class="shell manual-inner">
         <div class="section-copy">
-          <h2 id="setup-title">Or install by hand</h2>
-          <p>Choose the v0.3 offline download for your coding app on GitHub.</p>
+          <h2 id="setup-title">Inspect or download the Experimental ZIP</h2>
+          <p>Download the SHA-256-verified <code>0.4.0-experimental.1</code> source archive directly, or switch back to <a href="../testing/">Testing (v0.3)</a> or <a href="../">Stable (v0.2.1)</a>.</p>
         </div>
-        <a class="button" href="https://github.com/Starlight-Gaming/star-code/releases/tag/v0.3-manual.1">Download Star Code</a>
+        <a class="button" href="star-code-beta.zip" download>Download Experimental ZIP</a>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="shell footer-inner">
-      <span class="wordmark"><span class="mark" aria-hidden="true">✦</span>Star Code</span>
-      <a href="https://github.com/Starlight-Gaming/star-code">View the project on GitHub <span aria-hidden="true">↗</span></a>
+      <span class="wordmark"><span class="mark" aria-hidden="true">✦</span>Star Code · Experimental</span>
+      <span class="footer-links">
+        <a href="../">Stable</a> ·
+        <a href="../testing/">Testing</a> ·
+        <a href="code.html">Browse Experimental code</a> ·
+        <a href="https://github.com/Starlight-Gaming/star-code/tree/Experimental">Experimental on GitHub <span aria-hidden="true">↗</span></a>
+      </span>
     </div>
   </footer>
 </body>
