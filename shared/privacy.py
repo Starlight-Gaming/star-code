@@ -634,12 +634,99 @@ def scan_text(
     }
 
 
+def scrub_text_for_condenser(text: str, *, config: dict | None = None) -> str:
+    """Conservatively replace matched sensitive patterns in local output condensation."""
+    cfg = config if config is not None else {}
+    allowed_emails = cfg.get("allowed_emails", set())
+    allowed_domains = cfg.get("allowed_domains", set())
+    out = text
+    out = _PRIVATE_KEY_RE.sub(lambda m: redact_value(m.group(0), "private_key"), out)
+    out = _CREDENTIAL_RE.sub(lambda m: redact_value(m.group(0), "credential"), out)
+    out = _LOCAL_PATH_RE.sub(lambda m: redact_value(m.group(0), "local_path"), out)
+    out = _PRIVATE_URL_RE.sub(lambda m: redact_value(m.group(0), "private_url"), out)
+
+    def _scrub_email(match: re.Match) -> str:
+        addr = match.group(1)
+        dom = addr.casefold().partition("@")[2]
+        if is_safe_noreply_email(addr, allowed_emails) or is_synthetic_email(addr) or dom in allowed_domains:
+            return match.group(0)
+        return match.group(0).replace(addr, redact_value(addr, "email"))
+
+    out = _EMAIL_RE.sub(_scrub_email, out)
+    for term in cfg.get("private_terms", ()):
+        if term:
+            pattern = re.compile(re.escape(term), re.IGNORECASE)
+            out = pattern.sub(redact_value(term, "private_term"), out)
+    return out
+
+
+def _config_cache_digest(cfg: dict) -> str:
+    payload = json.dumps(
+        {
+            "terms": sorted(cfg.get("private_terms", ())),
+            "allowed_emails": sorted(cfg.get("allowed_emails", ())),
+            "allowed_domains": sorted(cfg.get("allowed_domains", ())),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _load_privacy_cache(root: Path, p_digest: str, cfg_digest: str) -> tuple[dict[str, dict], bool]:
+    cache_path = _safe_project_path(root, ".star-code/privacy-cache.json")
+    if not cache_path.exists():
+        return {}, False
+    if cache_path.is_symlink() or not cache_path.is_file():
+        return {}, True
+    try:
+        raw = json.loads(cache_path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return {}, True
+    if (
+        not isinstance(raw, dict)
+        or raw.get("schema") != 1
+        or raw.get("policy_digest") != p_digest
+        or raw.get("config_digest") != cfg_digest
+        or not isinstance(raw.get("entries"), dict)
+    ):
+        return {}, True
+    return raw["entries"], False
+
+
+def _save_privacy_cache(root: Path, p_digest: str, cfg_digest: str, entries: dict[str, dict]) -> None:
+    folder = _safe_project_path(root, ".star-code")
+    cache_path = _safe_project_path(root, ".star-code/privacy-cache.json")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if cache_path.is_symlink():
+        raise ValueError("Refusing symlinked privacy cache file.")
+    payload = {
+        "schema": 1,
+        "policy_digest": p_digest,
+        "config_digest": cfg_digest,
+        "entries": entries,
+    }
+    encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    tmp = cache_path.with_name(".privacy-cache.json.tmp")
+    if tmp.is_symlink():
+        raise ValueError("Refusing symlinked temporary privacy cache file.")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, encoded)
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, cache_path)
+
+
 def scan_files(
     project: Path,
     *,
     scope: str = ".",
     config: dict | None = None,
     reveal: bool = False,
+    incremental: bool = False,
+    bundle: Path | None = None,
 ) -> dict:
     """Scan regular project files and filenames inside the approved project boundary."""
     root = Path(project).absolute()
@@ -652,6 +739,13 @@ def scan_files(
     benign: list[dict] = []
     scanned: list[str] = []
     skipped: list[dict] = []
+
+    p_digest = policy_digest(bundle) if incremental else ""
+    cfg_digest = _config_cache_digest(cfg) if incremental else ""
+    cache_entries, cache_invalidated = _load_privacy_cache(root, p_digest, cfg_digest) if incremental else ({}, False)
+    new_cache_entries: dict[str, dict] = {}
+    cache_hits = 0
+    cache_misses = 0
 
     for folder, dirs, filenames in os.walk(target):
         current = Path(folder)
@@ -685,7 +779,8 @@ def scan_files(
             if not stat.S_ISREG(info.st_mode):
                 skipped.append({"path": safe_rel, "reason": "non-regular"})
                 continue
-            confirmed.extend(check_sensitive_filename(rel, cfg, surface="files", exposure="current", reveal=reveal))
+            fn_findings = check_sensitive_filename(rel, cfg, surface="files", exposure="current", reveal=reveal)
+            confirmed.extend(fn_findings)
             if info.st_size > MAX_SCAN_BYTES:
                 skipped.append({"path": safe_rel, "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
                 continue
@@ -697,6 +792,22 @@ def scan_files(
             if b"\x00" in raw:
                 skipped.append({"path": safe_rel, "reason": "binary"})
                 continue
+            if incremental:
+                file_sha = hashlib.sha256(raw).hexdigest()
+                cached = cache_entries.get(rel)
+                if (
+                    isinstance(cached, dict)
+                    and cached.get("clean") is True
+                    and cached.get("size") == info.st_size
+                    and cached.get("mtime_ns") == info.st_mtime_ns
+                    and cached.get("sha256") == file_sha
+                    and not fn_findings
+                ):
+                    cache_hits += 1
+                    scanned.append(safe_rel)
+                    new_cache_entries[rel] = cached
+                    continue
+                cache_misses += 1
             try:
                 text = raw.decode("utf-8")
             except UnicodeDecodeError:
@@ -707,15 +818,33 @@ def scan_files(
             confirmed.extend(c)
             suspected.extend(s)
             benign.extend(b)
+            if incremental and not fn_findings and not c and not s:
+                new_cache_entries[rel] = {
+                    "size": info.st_size,
+                    "mtime_ns": info.st_mtime_ns,
+                    "sha256": file_sha,
+                    "clean": True,
+                }
 
-    return {
-        "mode": "read-only",
+    result = {
+        "mode": "read-only" if not incremental else "incremental-local-cache",
+        "scan_mode": "incremental" if incremental else "full",
         "surface": "files",
         "confirmed": confirmed,
         "suspected": suspected,
         "benign_count": len(benign),
         "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": []},
     }
+    if incremental:
+        _save_privacy_cache(root, p_digest, cfg_digest, new_cache_entries)
+        result["cache"] = {
+            "hits": cache_hits,
+            "misses": cache_misses,
+            "invalidated": cache_invalidated,
+            "entries": len(new_cache_entries),
+            "note": "Non-sensitive file hashes only; privacy gate always runs full live checks before publication.",
+        }
+    return result
 
 
 def _run_git(project: Path, args: list[str]) -> tuple[int, str, str]:

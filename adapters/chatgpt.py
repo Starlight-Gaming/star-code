@@ -47,7 +47,7 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
 
     routes = []
     for command, owner in registry["commands"].items():
-        if owner in {"status", "quality"}:
+        if owner in {"status", "quality", "starcode-pass"}:
             target = f"{PLUGIN}/shared/protocol.md"
         else:
             target = f"{PLUGIN}/skills/{owner}/SKILL.md"

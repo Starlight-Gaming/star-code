@@ -349,10 +349,15 @@ PRE_V03_PRIVACY_NOTE = (
     "Older release prior to v0.3: does not include the mandatory Code Privacy foundation, "
     "local privacy scanner, or project-wide privacy incident pause."
 )
+EXPERIMENTAL_CHANNEL_NOTE = (
+    "Experimental development build: actively developed and has not entered formal testing or independent audit."
+)
 
 
 def _known_limitations(entry: dict) -> list[str]:
     notes = list(entry.get("known_limitations", []))
+    if entry.get("channel") == "experimental" and EXPERIMENTAL_CHANNEL_NOTE not in notes:
+        notes.append(EXPERIMENTAL_CHANNEL_NOTE)
     try:
         if parse_version(entry["version"]) < parse_version("0.3.0") and PRE_V03_PRIVACY_NOTE not in notes:
             notes.append(PRE_V03_PRIVACY_NOTE)
@@ -625,6 +630,8 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
     data_state = _project_data_state(project)
     compatible = []
     for entry in data["releases"]:
+        if entry.get("channel") == "experimental":
+            continue
         ok, _ = _check_compatibility(entry, inst["adapter"], data_state)
         if ok:
             compatible.append(entry)
@@ -774,6 +781,8 @@ def _find_target_entry(data: dict, target_version: str | None, adapter: str, dat
     entries = sorted(data["releases"], key=lambda e: parse_version(e["version"]), reverse=True)
     if target_version is None:
         for entry in entries:
+            if entry.get("channel") == "experimental":
+                continue
             ok, _ = _check_compatibility(entry, adapter, data_state)
             if ok:
                 return entry, True, []

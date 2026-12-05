@@ -2,7 +2,7 @@
 name: plain-english
 description: Explain project progress, decisions, risks, code, and evidence in everyday language. Apply to every meaningful owner-facing interaction, including ordinary requests.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0-experimental.1"
   maturity: "beta"
 ---
 

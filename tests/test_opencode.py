@@ -14,15 +14,19 @@ class OpenCodeFiles(unittest.TestCase):
 
     def test_native_command_names_and_skill_resolution(self):
         actual = {p for p in self.files if p.startswith(".opencode/commands/")}
-        expected = {f".opencode/commands/star-{name}.md" for name in self.commands}
+        expected = {
+            f".opencode/commands/{'starcode-pass.md' if name == 'starcode-pass' else f'star-{name}.md'}"
+            for name in self.commands
+        }
         self.assertEqual(actual, expected)
         for command, skill in self.commands.items():
             with self.subTest(command=command):
-                body = self.files[f".opencode/commands/star-{command}.md"].decode()
+                cmd_file = "starcode-pass.md" if command == "starcode-pass" else f"star-{command}.md"
+                body = self.files[f".opencode/commands/{cmd_file}"].decode()
                 self.assertEqual(body.count("$ARGUMENTS"), 1)
                 self.assertNotIn("!`", body)
-                if command in {"quality", "status"}:
-                    resource = "shared/protocol.md" if command == "quality" else "starcode.py"
+                if command in {"quality", "status", "starcode-pass"}:
+                    resource = "starcode.py" if command == "status" else "shared/protocol.md"
                     self.assertIn(f".opencode/{resource}", body)
                     self.assertIn(f".opencode/{resource}", self.files)
                 else:

@@ -2,7 +2,7 @@
 name: code-structure
 description: Inspect module ownership, dependencies, public interfaces, resource lifetimes and build boundaries. Use for architectural assessment or a proposed cross-module migration.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0-experimental.1"
   maturity: "beta"
 ---
 

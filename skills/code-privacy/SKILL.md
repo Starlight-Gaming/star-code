@@ -2,7 +2,7 @@
 name: code-privacy
 description: Prevent personal information and secret leaks, enforce privacy-safe anonymous publication by default, run deterministic local pre-publication checks, and trigger project-wide incident pauses on confirmed exposure.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0-experimental.1"
   maturity: "beta"
 ---
 

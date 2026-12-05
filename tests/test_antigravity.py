@@ -27,7 +27,7 @@ class AntigravityPluginTests(unittest.TestCase):
             path.split("/")[-2] for path in self.files
             if path.startswith(f"{PLUGIN}/skills/") and path.endswith("/SKILL.md")
         }
-        canonical = set(self.registry["commands"].values()) - {"quality", "status"}
+        canonical = set(self.registry["commands"].values()) - {"quality", "status", "starcode-pass"}
         self.assertEqual(discovered, canonical | {"star-code"})
         for skill in canonical:
             name = f"skills/{skill}/SKILL.md"
@@ -35,12 +35,15 @@ class AntigravityPluginTests(unittest.TestCase):
 
     def test_every_dispatch_target_resolves_in_plugin(self):
         dispatcher = self.files[f"{PLUGIN}/skills/star-code/SKILL.md"].decode()
-        targets = dict(re.findall(r"^- `([a-z]+)` — [^\n]*?`([^`]+)`", dispatcher, re.M))
+        targets = dict(re.findall(r"^- `([a-z-]+)` — [^\n]*?`([^`]+)`", dispatcher, re.M))
         self.assertEqual(set(targets), set(self.registry["commands"]))
         for command, target in targets.items():
             owner = self.registry["commands"][command]
-            suffix = {"quality": "shared/protocol.md", "status": "shared/workflow.py"}.get(
-                owner, f"skills/{owner}/SKILL.md")
+            suffix = {
+                "quality": "shared/protocol.md",
+                "status": "shared/workflow.py",
+                "starcode-pass": "shared/protocol.md",
+            }.get(owner, f"skills/{owner}/SKILL.md")
             self.assertEqual(target, f"{PLUGIN}/{suffix}")
             self.assertIn(target, self.files)
 

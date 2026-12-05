@@ -124,7 +124,7 @@ class NativeDesktopRuntimeTests(unittest.TestCase):
             guidance = (project / "AGENTS.md").read_text(encoding="utf-8")
             self.assertTrue(any(guidance.rstrip() in item for item in context))
             commands = json.loads((source / "shared/commands.json").read_bytes())["commands"]
-            names = set(commands.values()) - {"quality", "status"}
+            names = set(commands.values()) - {"quality", "status", "starcode-pass"}
             for name in names:
                 self.assertTrue(any(f"star-code:{name}:" in item for item in context), name)
             for name in commands:

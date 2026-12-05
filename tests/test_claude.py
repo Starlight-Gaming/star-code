@@ -27,8 +27,9 @@ class ClaudeAdapterTests(unittest.TestCase):
                 command = archive.read(f"commands/{name}.md")
                 self.assertIn("star-code:code-privacy", command.decode())
                 self.assertIn("star-code:code-bounds", command.decode())
-                self.assertIn(f".claude/commands/star-{name}.md", self.files)
-                if skill not in ("quality", "status"):
+                local_cmd = "starcode-pass.md" if name == "starcode-pass" else f"star-{name}.md"
+                self.assertIn(f".claude/commands/{local_cmd}", self.files)
+                if skill not in ("quality", "status", "starcode-pass"):
                     path = f"skills/{skill}/SKILL.md"
                     self.assertEqual(archive.read(path), (self.root / path).read_bytes())
                     self.assertEqual(archive.read(path), self.files[f".claude/{path}"])

@@ -1,5 +1,5 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0-experimental.1",
   "foundations": [
     "code-privacy",
     "code-bounds",
@@ -19,6 +19,7 @@
     "compression": "code-compression",
     "quality": "quality",
     "status": "status",
+    "starcode-pass": "starcode-pass",
     "update": "code-hygiene",
     "upgrade": "code-hygiene",
     "versions": "code-hygiene"

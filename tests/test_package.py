@@ -33,13 +33,13 @@ class DistributionTests(unittest.TestCase):
         members = pack.source(ROOT)
         routes = json.loads(members["shared/commands.json"])
         self.assertEqual(set(routes["commands"]), set(
-            "privacy start design structure clean test review bounds explain hygiene compression quality status update upgrade versions".split()
+            "privacy start design structure clean test review bounds explain hygiene compression quality status starcode-pass update upgrade versions".split()
         ))
         self.assertEqual(routes["foundations"], ["code-privacy", "code-bounds", "plain-english"])
         manifest = json.loads(members["plugin.json"])
         self.assertEqual(manifest["version"], routes["version"])
         self.assertNotIn("author", manifest)
-        expected = set(routes["commands"].values()) - {"quality", "status"}
+        expected = set(routes["commands"].values()) - {"quality", "status", "starcode-pass"}
         self.assertEqual(len(expected), 11)
         self.assertEqual({p.split("/")[1] for p in members if p.startswith("skills/")}, expected)
         for skill in expected:

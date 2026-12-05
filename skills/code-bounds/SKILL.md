@@ -2,7 +2,7 @@
 name: code-bounds
 description: Maintain project scope, approval, ownership, default project maps, and safe execution from the first ordinary request through completion. Inspect the current bounds on request.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0-experimental.1"
   maturity: "beta"
 ---
 

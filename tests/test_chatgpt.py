@@ -66,6 +66,10 @@ class DesktopPluginTests(unittest.TestCase):
         registry = json.loads((BUNDLE / "shared/commands.json").read_bytes())
         self.assertEqual(set(routes), set(registry["commands"]))
         for name, owner in registry["commands"].items():
-            expected = "shared/protocol.md" if owner in {"quality", "status"} else f"skills/{owner}/SKILL.md"
+            expected = (
+                "shared/protocol.md"
+                if owner in {"quality", "status", "starcode-pass"}
+                else f"skills/{owner}/SKILL.md"
+            )
             self.assertEqual(routes[name], f"{self.root}/{expected}")
             self.assertEqual(self.files[routes[name]], (BUNDLE / expected).read_bytes())

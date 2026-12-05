@@ -617,6 +617,13 @@ def _privacy_mod():
     return privacy
 
 
+def _efficiency_mod():
+    if str(BUNDLE) not in sys.path:
+        sys.path.insert(0, str(BUNDLE))
+    from shared import efficiency
+    return efficiency
+
+
 def _releases_mod():
     if str(BUNDLE) not in sys.path:
         sys.path.insert(0, str(BUNDLE))
@@ -754,6 +761,13 @@ def run_workflow_cli(scope, args):
         payload = {"skill": args.skill, "next_owner": args.next_owner}
         print(json.dumps(_workflow_run(scope, "handoff", payload), indent=2, ensure_ascii=False))
         return 0
+    if action == "handoff-summary":
+        payload = {"task": args.task}
+        print(json.dumps(_workflow_run(scope, "handoff-summary", payload), indent=2, ensure_ascii=False))
+        return 0
+    if action == "passes":
+        print(json.dumps(_workflow_run(scope, "passes"), indent=2, ensure_ascii=False))
+        return 0
     snap = _workflow_run(scope, "status")
     seq = snap["sequence"]
     rev = args.rev or snap["revision"]
@@ -858,6 +872,21 @@ def run_workflow_cli(scope, args):
             payload["decision"] = args.decision
         if args.writer is not None:
             payload["writer"] = None if args.writer == "" else args.writer
+    elif action == "pass-record":
+        payload = {
+            "kind": "pass-record",
+            "expected_sequence": seq,
+            "pass_id": args.pass_id,
+            "mode": args.pass_mode,
+            "owner": args.owner,
+            "baseline_revision": args.baseline_revision or rev,
+            "scope": args.pass_scope or ".",
+            "coverage": args.coverage,
+            "open_findings": args.open_finding or [],
+            "resolved_findings": args.resolved_finding or [],
+            "roadmap_offered": bool(args.roadmap_offered),
+            "verification_status": args.verification_status or "read-only-assessment",
+        }
     elif action == "grant":
         payload = {
             "kind": "grant",
@@ -1157,7 +1186,14 @@ def run_privacy_cli(project, scope, args):
 
     if action == "scan":
         cfg = priv.load_private_config(project, extra_terms=extra_terms)
-        report = priv.scan_files(project, scope=rel_scope, config=cfg, reveal=reveal)
+        report = priv.scan_files(
+            project,
+            scope=rel_scope,
+            config=cfg,
+            reveal=reveal,
+            incremental=bool(getattr(args, "incremental", False)),
+            bundle=BUNDLE,
+        )
         _print_privacy_report(report, as_json=as_json)
         return 3 if (report["confirmed"] or report["suspected"] or report["coverage"]["unavailable"]) else 0
     if action == "staged":
@@ -1239,6 +1275,7 @@ def _add_workflow_parser(sub):
     wsub = wf.add_subparsers(dest="wf_action", required=True)
     wsub.add_parser("status")
     wsub.add_parser("morning")
+    wsub.add_parser("passes", help="list recorded /starcode-pass assessments read-only")
     p_init = wsub.add_parser("init")
     p_init.add_argument("--run-id", required=True)
     p_init.add_argument("--target", required=True)
@@ -1247,6 +1284,20 @@ def _add_workflow_parser(sub):
     p_hand = wsub.add_parser("handoff")
     p_hand.add_argument("--skill", required=True)
     p_hand.add_argument("--next-owner", required=True)
+    p_hsum = wsub.add_parser("handoff-summary", help="compact scoped worker handoff context read-only")
+    p_hsum.add_argument("--task", required=True)
+    p_prec = wsub.add_parser("pass-record", help="record a sanitized /starcode-pass summary in the workflow journal")
+    p_prec.add_argument("--pass-id", required=True)
+    p_prec.add_argument("--mode", dest="pass_mode", choices=("quick", "comprehensive", "followup"), required=True)
+    p_prec.add_argument("--owner", required=True)
+    p_prec.add_argument("--baseline-revision")
+    p_prec.add_argument("--pass-scope", default=".")
+    p_prec.add_argument("--coverage", required=True)
+    p_prec.add_argument("--open-finding", action="append")
+    p_prec.add_argument("--resolved-finding", action="append")
+    p_prec.add_argument("--roadmap-offered", action="store_true")
+    p_prec.add_argument("--verification-status", default="read-only-assessment")
+    p_prec.add_argument("--rev")
 
     p_grant = wsub.add_parser("grant")
     p_grant.add_argument("--decision", required=True)
@@ -1446,6 +1497,9 @@ def parser_for(registry):
                 if sub_name != "init-config":
                     sp.add_argument("--reveal", action="store_true", help="privately include matched values for verified owner review")
                     sp.add_argument("--private-terms-stdin", action="store_true", help="read extra private terms from stdin, one per line")
+                if sub_name == "scan":
+                    sp.add_argument("--incremental", action="store_true",
+                                    help="reuse non-sensitive local file-hash cache (.star-code/privacy-cache.json) for ordinary local checks")
                 if sub_name in {"git", "gate"}:
                     sp.add_argument("--base-ref", help="optional base ref for commit range scan")
                     sp.add_argument("--target-ref", default="HEAD", help="target Git ref (default: HEAD)")
@@ -1463,6 +1517,11 @@ def parser_for(registry):
                     sp.add_argument("--destination", help="exact publication destination for owner disclosure matching")
                     sp.add_argument("--text-file", action="append", help="project-relative draft PR/issue/release text file to check")
                     sp.add_argument("--archive", action="append", help="project-relative ZIP archive to check")
+        elif command == "starcode-pass":
+            child.add_argument("--mode", dest="pass_mode", choices=("quick", "comprehensive", "followup"), default="quick",
+                               help="selectable assessment mode (quick, comprehensive, or followup)")
+            child.add_argument("--previous-pass", help="previous pass_id in .star-code/workflow.sqlite3 for followup comparison")
+            child.add_argument("--json", action="store_true", help="output machine-readable JSON")
         elif command == "explain":
             child.add_argument("file", help="relative source file inside the approved scope")
             child.add_argument("first", type=int, help="first line (inclusive)")
@@ -1505,6 +1564,17 @@ def parser_for(registry):
     p_learn.add_argument("--form", action="store_true", help="return structured JSON for native selectable controls")
     p_learn.add_argument("--guess", help="optional answer choice (text or option number 1-4)")
     p_learn.add_argument("--skip", action="store_true", help="skip the challenge cleanly without pressure")
+    p_cd = sub.add_parser("context-digest", help="read-only compact verified session context digest")
+    p_cd.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    p_mi = sub.add_parser("map-index", help="read-only API_MAP.md and CODE_MAP.md navigation lookup with path verification")
+    p_mi.add_argument("--query", help="optional case-insensitive filter term")
+    p_mi.add_argument("--no-verify", action="store_true", help="skip disk existence checks on referenced map paths")
+    p_mi.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    p_con = sub.add_parser("condense", help="locally and reversibly condense noisy logs while preserving errors and exit codes")
+    p_con.add_argument("--file", help="project-relative text file to condense (defaults to stdin)")
+    p_con.add_argument("--max-lines", type=int, default=60, help="target maximum condensed line budget (default: 60)")
+    p_con.add_argument("--redact", action="store_true", help="redact sensitive patterns locally before returning")
+    p_con.add_argument("--json", action="store_true", help="output machine-readable JSON")
     return parser
 
 
@@ -1561,6 +1631,52 @@ def main(argv=None):
                 "Use --project to name that root only if it is authorized."
             )
         return run_release_cli(project, command, args)
+    elif command == "starcode-pass":
+        eff = _efficiency_mod()
+        result = eff.starcode_pass_inventory(
+            project,
+            scope,
+            mode=args.pass_mode,
+            bundle=BUNDLE,
+            previous_pass_id=args.previous_pass,
+        )
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            inv = result["inventory"]
+            print(
+                f"Star Code /starcode-pass ({result['mode']}, read-only, writes=0) · "
+                f"revision={result['baseline_revision']} · files={inv['inspected_files']}/{inv['total_files']}"
+            )
+            print("Recommended specialists: " + ", ".join(result["recommended_specialists"]))
+            if result["observations"]:
+                print("Observations: " + ", ".join(result["observations"]))
+            for limit in result["coverage_limits"]:
+                print("Limit: " + limit)
+            print(result["roadmap_offer"])
+    elif command == "context-digest":
+        eff = _efficiency_mod()
+        result = eff.context_digest(project, scope, BUNDLE)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    elif command == "map-index":
+        eff = _efficiency_mod()
+        result = eff.map_index(project, scope, query=args.query, verify_paths=not args.no_verify)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    elif command == "condense":
+        eff = _efficiency_mod()
+        if args.file:
+            target = safe_path(scope, args.file)
+            if not target.is_file():
+                raise ValueError("Choose an existing regular text file inside the approved scope.")
+            raw_text = target.read_text(encoding="utf-8", errors="replace")
+        else:
+            raw_text = sys.stdin.read()
+        cfg = _privacy_mod().load_private_config(project) if args.redact else None
+        result = eff.condense_output(raw_text, max_lines=args.max_lines, redact=args.redact, config=cfg)
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            sys.stdout.write(result["condensed"])
     elif command == "status":
         if not safe_path(scope, ".star-code/workflow.sqlite3").exists():
             print("This project has no recorded workflow yet. No checks or changes are recorded.")

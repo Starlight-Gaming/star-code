@@ -26,7 +26,7 @@ def skill_files(bundle, destination):
     """Install canonical skill sources and only their named reference playbooks."""
     dest = _relative(destination)
     registry = json.loads(_source_bytes(bundle, "shared/commands.json"))
-    skill_ids = set(registry["commands"].values()) - {"quality", "status"}
+    skill_ids = set(registry["commands"].values()) - {"quality", "status", "starcode-pass"}
     files = {}
     for skill_id in sorted(skill_ids):
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill_id):
@@ -70,6 +70,7 @@ def core_files(bundle, destination):
         "shared/workflow.py",
         "shared/authority.py",
         "shared/evidence.py",
+        "shared/efficiency.py",
         "shared/privacy.py",
         "shared/releases.py",
         "shared/scope.schema.json",

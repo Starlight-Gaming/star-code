@@ -46,6 +46,12 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
                 f"Use the read-only status operation in `{PLUGIN}/shared/workflow.py` "
                 "for the selected project. Report missing records and unrun checks."
             )
+        elif owner == "starcode-pass":
+            route = (
+                f"Follow the read-only Star Code Pass protocol in `{PLUGIN}/shared/protocol.md` and start "
+                f"with a lightweight inventory via `python3 -B {PLUGIN}/starcode.py --project . starcode-pass --mode quick --json` "
+                "(selectable modes: `quick`, `comprehensive`, `followup`; zero writes during initial assessment)."
+            )
         else:
             route = f"Read and follow `{PLUGIN}/skills/{owner}/SKILL.md`."
         if command == "start":

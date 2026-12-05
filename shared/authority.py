@@ -18,7 +18,7 @@ EVENTS = frozenset({
     "grant", "pause", "resume", "revoke", "task", "finish",
     "privacy-init", "privacy-incident", "privacy-resolve",
     "privacy-disclosure", "privacy-disclosure-revoke",
-    "map-config",
+    "map-config", "pass-record",
 })
 _DEVICE_NAMES = {"con", "prn", "aux", "nul", "conin$", "conout$"} | {
     f"{prefix}{number}" for prefix in ("com", "lpt") for number in "123456789¹²³"
@@ -141,6 +141,8 @@ def ensure_state_defaults(state):
     else:
         state["maps"].setdefault("enabled", True)
         state["maps"].setdefault("writer", None)
+    if not isinstance(state.get("passes"), list):
+        state["passes"] = []
     return state
 
 
@@ -619,6 +621,56 @@ def _task_ready(state, task_id, owner):
     return task
 
 
+def _pass_record(state, event, private_terms=()):
+    _only(
+        event,
+        "kind pass_id mode owner baseline_revision scope coverage open_findings "
+        "resolved_findings roadmap_offered verification_status",
+    )
+    ensure_state_defaults(state)
+    if _active_incident(state):
+        raise ValueError(
+            "Project is paused due to an active Code Privacy incident. "
+            "Cannot record a new /starcode-pass entry until owner-directed resolution."
+        )
+    owner = _safe_journal_text(event.get("owner"), "owner", private_terms)
+    _require_privacy_ack(state, owner)
+    pass_id = _safe_journal_text(event.get("pass_id"), "pass_id", private_terms)
+    if any(p.get("pass_id") == pass_id for p in state["passes"]):
+        raise ValueError(f"Pass record {pass_id!r} already exists in this workflow journal.")
+    mode = _text(event.get("mode"), "mode")
+    if mode not in {"quick", "comprehensive", "followup"}:
+        raise ValueError("Pass mode must be quick, comprehensive, or followup.")
+    baseline_revision = _safe_journal_text(event.get("baseline_revision"), "baseline_revision", private_terms)
+    scope = _path(event.get("scope", "."))
+    coverage = _safe_journal_text(event.get("coverage"), "coverage", private_terms)
+    open_findings = [_safe_journal_text(item, "open_findings", private_terms) for item in _strings(event, "open_findings")]
+    resolved_findings = [
+        _safe_journal_text(item, "resolved_findings", private_terms) for item in _strings(event, "resolved_findings")
+    ]
+    roadmap_offered = _boolean(event, "roadmap_offered")
+    verification_status = _safe_journal_text(
+        event.get("verification_status", "read-only-assessment"),
+        "verification_status",
+        private_terms,
+    )
+    record = {
+        "pass_id": pass_id,
+        "mode": mode,
+        "owner": owner,
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "baseline_revision": baseline_revision,
+        "scope": scope,
+        "coverage": coverage,
+        "open_findings": open_findings,
+        "resolved_findings": resolved_findings,
+        "roadmap_offered": roadmap_offered,
+        "verification_status": verification_status,
+    }
+    state["passes"].append(record)
+    return {"pass_id": pass_id, "mode": mode, "recorded_passes": len(state["passes"])}
+
+
 def apply(state, event, *, private_terms=()):
     """Record an observed decision or assignment. The caller commits atomically."""
     if not isinstance(event, dict):
@@ -637,6 +689,8 @@ def apply(state, event, *, private_terms=()):
         return _privacy_disclosure_revoke(state, event, private_terms)
     if kind == "map-config":
         return _map_config(state, event, private_terms)
+    if kind == "pass-record":
+        return _pass_record(state, event, private_terms)
     if kind == "grant":
         return _grant(state, event, private_terms)
     if kind not in EVENTS:

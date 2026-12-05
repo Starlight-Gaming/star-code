@@ -92,3 +92,15 @@ Use a `finding` for the first report and subsequent independent reports of the s
 Record a `revision` event after an edit. Provide a complete changed-path inventory only if inspected. A check whose declared dependencies are unchanged can be reused with its original revision shown. Missing or incomplete dependency information requires new proof. A final `signoff` must name a separate reviewer, cover all criteria, address open findings, and include evidence checked on the delivered candidate. Owner-acknowledged `deferred` findings remain explicitly visible in `signoff.deferred_findings` with their rationale and reviewer rather than blocking sign-off or being hidden; a new observation on a deferred cause reopens it to `open`. An absent independent reviewer leaves sign-off open. Approval to release is a separate decision.
 
 The [evidence event schema](evidence.schema.json) defines event fields after the outer expected_sequence is consumed. The [handoff schema](handoff.schema.json) defines the portable snapshot. In the owner update, explain the practical result, uncertainty and needed decision. In the evidence section, preserve exact source, commands, measurements, observations and any blocked checks (redacting private values per Code Privacy).
+
+## Coordinated read-only project assessment (`/starcode-pass`)
+
+`/starcode-pass` is an explicitly invoked coordinated command route (not a twelfth canonical skill and never forced onto ordinary lightweight requests). It reuses the three foundations (starting with Code Privacy), existing specialist skills on demand, and the single `.star-code/workflow.sqlite3` journal:
+
+1. **Selectable entry modes** (not mandatory consecutive stages):
+   - `quick` — representative scope and actionable triage.
+   - `comprehensive` — authorized full-project inventory and risk-proportional coverage.
+   - `followup` — compares a previous recorded pass in `.star-code/workflow.sqlite3` against the current revision (`resolved`, `unchanged`, `new`, `regressed`).
+2. **Strictly read-only initial assessment:** Start with a lightweight inventory (`python3 -B starcode.py --project . starcode-pass --mode quick --json`) rather than loading every specialist or reading every file on the first prompt. Make zero edits, installs, commits, pushes, or publications during assessment.
+3. **Honest reporting & explicit roadmap choice:** Report strengths, concrete findings with evidence, priorities, coverage limits, and practical impact in Plain English. Offer an optional staged improvement roadmap only after the assessment; implementation begins only after explicit owner approval.
+4. **Single journal & privacy precedence:** Optionally record sanitized pass summaries in `.star-code/workflow.sqlite3` via `workflow pass-record` (blocked during any active Code Privacy incident; raw private values rejected). Use `workflow handoff-summary` to share compact scoped context across workers without redundant investigations.

@@ -25,8 +25,8 @@ with Path(__file__).with_name("commands.json").open(encoding="utf-8") as source:
     REGISTRY = json.load(source)
 VERSION = REGISTRY["version"]
 FOUNDATIONS = list(REGISTRY.get("foundations", ["code-privacy", "code-bounds", "plain-english"]))
-SKILLS = set(REGISTRY["commands"].values()) - {"quality", "status"}
-READ_COMMANDS = {"admit", "status", "handoff", "morning"}
+SKILLS = set(REGISTRY["commands"].values()) - {"quality", "status", "starcode-pass"}
+READ_COMMANDS = {"admit", "status", "handoff", "handoff-summary", "morning", "passes"}
 
 
 def _text(payload, key):
@@ -116,6 +116,51 @@ def _handoff(state, payload):
     return {**_summary(state), "skill": skill, "skill_version": VERSION,
             "maturity": "beta", "next_owner": next_owner,
             "foundations": list(FOUNDATIONS)}
+
+
+def _handoff_summary(state, payload):
+    """Return a compact, scoped, sanitized context slice for one assigned task/worker."""
+    authority.ensure_state_defaults(state)
+    task_id = _text(payload, "task")
+    task = state["tasks"].get(task_id)
+    if not isinstance(task, dict):
+        raise ValueError(f"Task {task_id!r} has no recorded assignment.")
+    owner = task.get("owner")
+    policy_digest = state["privacy"].get("policy_digest")
+    worker_ack = state["privacy"]["workers"].get(owner)
+    privacy_ready = isinstance(worker_ack, dict) and worker_ack.get("policy_digest") == policy_digest
+    active_incidents = authority._active_incidents(state)
+    open_causes = sorted(
+        cause for cause, item in state["findings"].items()
+        if isinstance(item, dict) and item.get("status") not in {"verified", "rejected"}
+    )
+    approval = state["approval"] or {}
+    return {
+        "mode": "read-only",
+        "task": task_id,
+        "owner": owner,
+        "revision": state["revision"],
+        "roots": list(task.get("roots") or []),
+        "actions": list(task.get("actions") or []),
+        "depends": list(task.get("depends") or []),
+        "status": task.get("status"),
+        "privacy_policy_digest": policy_digest,
+        "worker_privacy_initialized": privacy_ready,
+        "active_privacy_incident": bool(active_incidents),
+        "maps_enabled": state["maps"]["enabled"],
+        "open_finding_causes": open_causes,
+        "conditions": list(approval.get("conditions") or []),
+        "unattended": bool(approval.get("unattended")),
+    }
+
+
+def _passes(state):
+    authority.ensure_state_defaults(state)
+    return {
+        "mode": "read-only",
+        "revision": state["revision"],
+        "passes": list(state.get("passes") or []),
+    }
 
 
 def _morning(state):
@@ -229,8 +274,12 @@ def run(project, command, payload=None):
             return _summary(state)
         if command == "handoff":
             return _handoff(state, payload)
+        if command == "handoff-summary":
+            return _handoff_summary(state, payload)
         if command == "morning":
             return _morning(state)
+        if command == "passes":
+            return _passes(state)
         if command == "admit":
             return authority.admit(state, payload)
         sequence = payload.get("expected_sequence")

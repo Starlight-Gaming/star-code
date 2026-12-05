@@ -37,6 +37,14 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
                 "--project . status. Report completed, current, blocked and next work. "
                 "Keep this request read-only."
             )
+        elif command == "starcode-pass":
+            instruction = (
+                "Read .opencode/shared/protocol.md for the read-only /starcode-pass workflow. "
+                "Start with a lightweight inventory using python3 -B .opencode/starcode.py "
+                "--project . starcode-pass --mode quick --json (selectable modes: quick, comprehensive, "
+                "followup; zero edits during initial assessment). Invoke only relevant existing specialists "
+                "and offer an optional staged roadmap only after reporting findings and coverage limits."
+            )
         else:
             instruction = f"Use the skill tool to load {skill}. Follow it for this request."
         if command == "explain":
@@ -71,6 +79,7 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
         descriptions = {
             "privacy": "Run local read-only privacy checks before committing, pushing or publishing",
             "start": "Start a project with Star Code",
+            "starcode-pass": "Run a coordinated read-only project assessment (quick, comprehensive, or followup)",
             "update": "Check installed and latest compatible official Star Code versions",
             "upgrade": "Preview and install the latest compatible official Star Code release",
             "versions": "Choose a compatible official Star Code version to preview or install",
@@ -80,5 +89,6 @@ def render(bundle: Path, *, include_onboarding: bool = True) -> dict[str, bytes]
             f"---\ndescription: {description}\n---\n"
             f"Apply code-privacy, code-bounds and plain-english in order. {instruction}\n\n$ARGUMENTS\n"
         )
-        files[f".opencode/commands/star-{command}.md"] = template.encode("utf-8")
+        cmd_file = "starcode-pass.md" if command == "starcode-pass" else f"star-{command}.md"
+        files[f".opencode/commands/{cmd_file}"] = template.encode("utf-8")
     return files

@@ -23,7 +23,7 @@ accepts chat messages, paste the block at the start of each new chat. Its three 
 {opening}{onboarding_section}
 When the user asks for a Star Code command, look up its name in
 `star-code/shared/commands.json`. Read the matching skill and the references it calls for.
-For quality or status, follow `star-code/shared/protocol.md`. Accept plain text choices
+For quality, status or starcode-pass, follow `star-code/shared/protocol.md`. Accept plain text choices
 where selectable controls are unavailable.
 ````
 

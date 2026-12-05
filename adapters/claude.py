@@ -45,6 +45,21 @@ def _command(name, skill, foundations, protocol, local, onboarding):
             "work, source identity, test outcomes and reasons. Keep this read-only. "
             "If records are unavailable, report exactly what you could inspect."
         )
+    elif name == "starcode-pass":
+        action = (
+            "Run a coordinated, strictly read-only engineering assessment under Code Privacy, Code Bounds, "
+            "and Plain English without modifying files, installing, committing, or publishing. "
+            "Offer three selectable modes (not mandatory consecutive stages): Quick health check (`quick`), "
+            "Comprehensive assessment (`comprehensive`), or Follow-up verification (`followup`). "
+            + (
+                "Start with a lightweight inventory via `python3 -B .claude/starcode.py --project . starcode-pass --mode quick --json` "
+                "(or the chosen mode), invoke only relevant existing specialist skills as needed, report exact coverage limits, "
+                "and offer an optional staged improvement roadmap only after the assessment."
+                if local else
+                "Start with a lightweight inventory of authorized inputs, invoke only relevant existing specialist skills, "
+                "report exact coverage limits, and offer an optional staged improvement roadmap only after the assessment."
+            )
+        )
     else:
         target = f".claude/skills/{skill}/SKILL.md" if local else f"star-code:{skill}"
         action = f"Load and follow {target}. Apply its on-demand references when needed."
@@ -91,6 +106,8 @@ def _command(name, skill, foundations, protocol, local, onboarding):
         metadata = 'description: Start a project from your idea and choose how to build it.\nargument-hint: "[your idea]"'
     elif name == "privacy":
         metadata = "description: Run local read-only privacy checks before committing, pushing or publishing."
+    elif name == "starcode-pass":
+        metadata = 'description: Run a coordinated read-only project assessment (quick, comprehensive, or followup).\nargument-hint: "[quick|comprehensive|followup]"'
     elif name == "update":
         metadata = "description: Check installed and latest compatible official Star Code versions (read-only)."
     elif name == "upgrade":
@@ -152,7 +169,8 @@ def render(bundle, *, include_onboarding: bool = True):
     account_instructions = ("\n\n".join(instructions) + "\n").encode()
     plugin_files["PROJECT-INSTRUCTIONS.txt"] = account_instructions
     for name, skill in registry["commands"].items():
-        local_files[f".claude/commands/star-{name}.md"] = _command(
+        local_cmd = "starcode-pass.md" if name == "starcode-pass" else f"star-{name}.md"
+        local_files[f".claude/commands/{local_cmd}"] = _command(
             name, skill, local_command_foundations, protocol, local=True, onboarding=local_onboarding
         )
         plugin_files[f"commands/{name}.md"] = _command(
