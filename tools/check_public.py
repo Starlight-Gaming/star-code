@@ -42,10 +42,12 @@ SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
 PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
                 "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
+                "tools/stage_testing_site.py", "tools/test_stage_testing_site.py",
+                ".github/workflows/pages.yml",
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT, RELEASES_CATALOG}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
 MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.2.1-manual.1"
-SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html"} | {
+SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html", "testing/"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"

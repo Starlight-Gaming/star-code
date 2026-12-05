@@ -48,6 +48,26 @@ a:focus-visible, summary:focus-visible {
 .nav-links a { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.75rem; text-decoration: none; }
 .nav-links a:hover { text-decoration: underline; }
 .nav-source { color: var(--rose); }
+.nav-links .nav-testing {
+  min-height: 2.35rem; padding: .22rem .75rem; border: 1px solid #7d675b;
+  border-radius: 100vw; color: #ffe3a7; font-size: .85rem;
+}
+.nav-links .nav-testing:hover { border-color: #ffe3a7; background: #2c1d43; }
+.preview-banner {
+  background: #341b4d; color: var(--light);
+  border-top: 1px solid #583476; border-bottom: 1px solid #7d675b;
+  font-size: .92rem; line-height: 1.45;
+}
+.preview-banner-inner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem 1.25rem; padding-block: .68rem;
+}
+.preview-banner strong, .preview-banner a { color: #ffe3a7; }
+.preview-banner code {
+  padding: .08rem .35rem; border-radius: .3rem; background: #231138; color: var(--light);
+}
+.preview-banner a { font-weight: 700; white-space: nowrap; }
+.preview-banner a:focus-visible { outline-color: #ffe3a7; }
 .hero { position: relative; isolation: isolate; overflow: hidden; background: var(--plum); color: var(--light); }
 .hero-art, .hero::before { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hero-art { z-index: -2; display: block; object-fit: cover; object-position: 62% 50%; }
