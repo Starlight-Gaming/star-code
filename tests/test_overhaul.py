@@ -244,6 +244,7 @@ class WorkflowCliAndAuditTests(unittest.TestCase):
     def test_ergonomic_workflow_cli_end_to_end(self):
         steps = [
             ("workflow", "init", "--run-id", "run-cli", "--target", "demo", "--revision", "r1", "--source-owner", "builder"),
+            ("workflow", "privacy-init", "--owner", "tester"),
             ("workflow", "grant", "--decision", "Test counter", "--instruction", "rules-1",
              "--task", "t1", "--root", "src", "--action", "read", "--action", "test"),
             ("workflow", "task", "--id", "t1", "--owner", "tester", "--root", "src", "--action", "read", "--action", "test"),

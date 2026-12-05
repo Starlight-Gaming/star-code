@@ -46,13 +46,15 @@ class AntigravityPluginTests(unittest.TestCase):
 
     def test_startup_rule_is_independent_of_slash_dispatch(self):
         guidance = self.files[f"{PLUGIN}/rules/AGENTS.md"].decode()
-        for skill in ("code-bounds", "plain-english"):
+        for skill in ("code-privacy", "code-bounds", "plain-english"):
             path = f"{PLUGIN}/skills/{skill}/SKILL.md"
             self.assertIn(f"`{path}`", guidance)
             self.assertIn(path, self.files)
             body = self.files[path].decode().split("\n---\n", 1)[1].strip()
             installed_body = body.replace("(references/", f"({PLUGIN}/skills/{skill}/references/")
             self.assertIn(installed_body, guidance)
+        self.assertLess(guidance.index("# Code Privacy"), guidance.index("# Code Bounds"))
+        self.assertLess(guidance.index("# Code Bounds"), guidance.index("# Plain English"))
         self.assertIn("ask_question", guidance)
         self.assertIn("choices in chat", guidance)
 

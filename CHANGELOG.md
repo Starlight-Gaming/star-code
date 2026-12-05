@@ -1,5 +1,30 @@
 # Change history
 
+## v0.3 · The Privacy Update · 2026-12-05
+
+### What changed
+
+- **Code Privacy — eleventh canonical skill & first-loaded mandatory foundation:** Added `skills/code-privacy/` (`SKILL.md`, `references/publication-gate.md`, `references/incident-response.md`) and consolidated the canonical ordered foundation list (`["code-privacy", "code-bounds", "plain-english"]`) inside `shared/commands.json` across `starcode.py`, `shared/workflow.py`, `shared/handoff.schema.json`, and all five adapters (Google Antigravity, Claude local + desktop upload ZIP, ChatGPT/Codex, OpenCode, and Manual import), including `--foundations-only` mode.
+- **Deterministic local privacy scanner & publication gate (`shared/privacy.py`):** Added a zero-dependency, offline, zero-telemetry scanner (`starcode.py --project . privacy scan|staged|git|text|archive|gate|init-config`) covering project files, filenames, staged diffs, Git `user.name`/`user.email`, author and committer metadata, commit messages, co-author trailers, branch/tag refs, reachable history (`current` vs `historical` exposure), draft PR/issue/release text, and ZIP archives. Defaults to anonymous publication (verified pseudonym + safe noreply address), redacts matched values by default, separates `confirmed`, `suspected`, and `benign` (preserving legitimate license attribution), fails closed on unavailable checks, and supports optional project-private `.star-code/privacy.json` (mode `0600`).
+- **Worker privacy handshake & project-wide incident pause (`shared/workflow.py`, `shared/authority.py`):** Extended the existing `.star-code/workflow.sqlite3` coordinator store (no parallel journal) with `privacy-init`, `privacy-incident`, `privacy-resolve`, `privacy-disclosure`, and `map-config` events. Workers missing a verified acknowledgment for the active policy digest are held at assignment and admission. A confirmed privacy breach immediately pauses the entire affected project (bumping generation to invalidate stale worker receipts, blocking late-joining workers and unattended tasks, allowing only supervised read-only incident assessment, rejecting raw sensitive data in journal text, and requiring explicit owner resolution/resume) while preserving ordinary dependent-only Code Bounds task pauses.
+- **Default-on `API_MAP.md` & `CODE_MAP.md` owned by Code Bounds + strengthened engineering craft:** Enabled proportional, incrementally maintained `API_MAP.md` and `CODE_MAP.md` by default in Code Bounds with single swarm map-writer support, read-only no-op reporting, and per-project opt-out (`--maps off` / `workflow map-config`) without adding any compulsory onboarding question. Strengthened public API clarity, minimal verified synthetic usage examples, architecture orientation, separated review findings, and structured release notes across the existing skills.
+- **Public transparency maps, docs & website:** Published canonical `API_MAP.md`, `CODE_MAP.md`, and `PRIVACY.md` in the repository and release bundle; added prominent, mobile-readable Code Privacy transparency and API/Code Map sections on the public homepage (`docs/index.html`) linked directly to the verified source reader (`docs/code.html`); updated `shared/releases.py` to protect `.star-code/privacy.json` and disclose that pre-v0.3 versions lack Code Privacy.
+
+### Why it matters
+
+Prevents accidental publication of personal names, emails, paths, credentials, and historical commit leaks across solo and multi-worker AI sessions without introducing telemetry, extra onboarding friction, or competing workflow tools, while making every shipped file, contract, and privacy check openly inspectable before installation.
+
+### Known limitations & enforcement boundaries
+
+- Star Code installs no automatic Git or host hooks; foundation order and workflow coordination rely on host controls and deterministic CLI checks rather than OS-level enforcement.
+- Pattern-based local scanning cannot detect unknown personal names or handles unless configured locally in `.star-code/privacy.json` or passed via `--private-terms-stdin`; binary files, images, and blobs over 1 MiB are skipped and reported under `coverage.skipped`.
+- Pseudonymous Git metadata does not make a public hosting account anonymous, and previously published remote refs, PRs, forks, and caches require separate verification.
+- Local scanner privacy is distinct from your host AI provider's own prompt and session data handling.
+
+### Verification status
+
+Verified locally on disposable synthetic fixtures, full offline unit tests (including offline Linux `bwrap --unshare-net` Codex verification), deterministic benchmarks, reproducible bundle checks, public site checks, and Star Code's own `privacy gate` self-scan; independent Gemini privacy review Round 1 findings were remediated and re-audited (exact details in `PRIVACY.md`). Live desktop GUI clicks and live Codex API runs are reported separately where not executed.
+
 ## v0.2.1 · 2026-12-04
 
 - **Version-command guardrails & preview-bound approval:** Prevented `upgrade` from implicitly selecting an older release when no newer compatible release exists (`no-newer-release`), enforced installation-root `--scope` boundaries on `update`/`upgrade`/`versions`, re-checked installation state under the project lock, and bound `--apply` to a deterministic `preview_token` covering adapter, receipt, installed/target version, archive digest, and file plan (`preview-stale` on mismatch).

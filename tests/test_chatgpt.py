@@ -48,9 +48,9 @@ class DesktopPluginTests(unittest.TestCase):
         self.assertIn("Only after permission to remember", startup)
         self.assertIn("--save", startup)
 
-    def test_project_instructions_resolve_every_route_and_both_foundations(self):
+    def test_project_instructions_resolve_every_route_and_all_three_foundations(self):
         guidance = self.files["AGENTS.md"].decode()
-        for foundation in ("code-bounds", "plain-english"):
+        for foundation in ("code-privacy", "code-bounds", "plain-english"):
             path = f"{self.root}/skills/{foundation}/SKILL.md"
             self.assertIn(f"`{path}`", guidance.split("\n- ")[0])
             canonical = (BUNDLE / f"skills/{foundation}/SKILL.md").read_bytes()
@@ -58,6 +58,8 @@ class DesktopPluginTests(unittest.TestCase):
             body = canonical.decode().split("\n---\n", 1)[1].strip()
             local_guidance = guidance.replace(f"]({self.root}/skills/{foundation}/references/", "](references/")
             self.assertIn(body, local_guidance)
+        self.assertLess(guidance.index("# Code Privacy"), guidance.index("# Code Bounds"))
+        self.assertLess(guidance.index("# Code Bounds"), guidance.index("# Plain English"))
         self.assertIn(f"{self.root}/starcode.py --project . start", guidance)
         self.assertIn(f"{self.root}/starcode.py --project . status", guidance)
         routes = dict(re.findall(r"^- `Star Code ([a-z-]+)` → `([^`]+)`$", guidance, re.M))

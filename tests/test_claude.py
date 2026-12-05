@@ -25,6 +25,7 @@ class ClaudeAdapterTests(unittest.TestCase):
             self.assertEqual(manifest["version"], self.registry["version"])
             for name, skill in self.registry["commands"].items():
                 command = archive.read(f"commands/{name}.md")
+                self.assertIn("star-code:code-privacy", command.decode())
                 self.assertIn("star-code:code-bounds", command.decode())
                 self.assertIn(f".claude/commands/star-{name}.md", self.files)
                 if skill not in ("quality", "status"):
@@ -39,7 +40,7 @@ class ClaudeAdapterTests(unittest.TestCase):
     def test_standing_rule_points_to_installed_sources_without_path_filters(self):
         rule = self.files[".claude/rules/star-code.md"].decode()
         self.assertFalse(rule.startswith("---"))
-        for name in ("code-bounds", "plain-english"):
+        for name in ("code-privacy", "code-bounds", "plain-english"):
             path = f".claude/skills/{name}/SKILL.md"
             self.assertIn(path, rule)
             self.assertIn(path, self.files)
@@ -47,6 +48,8 @@ class ClaudeAdapterTests(unittest.TestCase):
             first_paragraph = skill.strip().split("\n\n", 2)[1]
             self.assertIn(first_paragraph, rule)
             self.assertIn(first_paragraph, self.files["star-code-import/project-instructions.txt"].decode())
+        self.assertLess(rule.index("# Code Privacy"), rule.index("# Code Bounds"))
+        self.assertLess(rule.index("# Code Bounds"), rule.index("# Plain English"))
 
     def test_onboarding_tool_and_start_menu_are_present_in_both_surfaces(self):
         with ZipFile(io.BytesIO(self.files["star-code-import/star-code.zip"])) as archive:

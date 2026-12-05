@@ -129,10 +129,12 @@ class NativeDesktopRuntimeTests(unittest.TestCase):
                 self.assertTrue(any(f"star-code:{name}:" in item for item in context), name)
             for name in commands:
                 self.assertIn(f"`Star Code {name}`", guidance)
-            for name in ("code-bounds", "plain-english"):
+            for name in ("code-privacy", "code-bounds", "plain-english"):
                 body = (BUNDLE / "skills" / name / "SKILL.md").read_text().split("\n---\n", 1)[1].strip()
                 original_links = re.sub(r"\]\([^)]*/(references/[^)]+)\)", r"](\1)", guidance)
                 self.assertIn(body, original_links)
+            self.assertLess(guidance.index("# Code Privacy"), guidance.index("# Code Bounds"))
+            self.assertLess(guidance.index("# Code Bounds"), guidance.index("# Plain English"))
             self.assertIn("--project . start", guidance)
             self.assertIn("--project . status", guidance)
 

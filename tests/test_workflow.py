@@ -36,6 +36,11 @@ class WorkflowTests(unittest.TestCase):
         return self.event("grant", **{**data, **fields})
 
     def assign(self, name="check", **fields):
+        owner = fields.get("owner", "tester")
+        snap = self.snapshot()
+        digest = snap["privacy"]["policy_digest"]
+        if snap["privacy"]["workers"].get(owner, {}).get("policy_digest") != digest:
+            self.event("privacy-init", owner=owner, policy_digest=digest)
         data = dict(generation=self.snapshot()["approval"]["generation"], id=name, owner="tester",
                     roots=["src"], actions=["read", "test"])
         return self.event("task", **{**data, **fields})
@@ -99,9 +104,11 @@ class WorkflowTests(unittest.TestCase):
     def test_single_owner_and_transactional_rollback(self):
         self.grant(tasks=["first", "second"], actions=["write"])
         self.assign("first", actions=["write"])
+        digest = self.snapshot()["privacy"]["policy_digest"]
+        self.event("privacy-init", owner="another", policy_digest=digest)
         before = self.snapshot()
         with self.assertRaises(ValueError):
-            self.assign("second", roots=["src/sub"], actions=["write"], owner="another")
+            self.event("task", generation=1, id="second", roots=["src/sub"], actions=["write"], owner="another")
         self.assertEqual(before, self.snapshot())
 
     def test_unattended_and_sensitive_work(self):
@@ -206,7 +213,7 @@ class WorkflowTests(unittest.TestCase):
         handoff = run(self.project, "handoff", {"skill":"code-design", "next_owner":"implementer"})
         self.assertEqual("tree-1", handoff["revision"])
         self.assertEqual(self.snapshot()["approval"], handoff["approval"])
-        self.assertEqual(["code-bounds","plain-english"], handoff["foundations"])
+        self.assertEqual(["code-privacy", "code-bounds", "plain-english"], handoff["foundations"])
         self.assertIn("check", handoff["tasks"])
         with self.assertRaises(ValueError):
             run(self.project, "handoff", {"skill":"invented", "next_owner":"implementer"})
@@ -322,12 +329,12 @@ class WorkflowTests(unittest.TestCase):
     def test_documented_inputs_form_a_working_sequence(self):
         guide = (ROOT / "shared" / "protocol.md").read_text(encoding="utf-8")
         inputs = [json.loads(raw) for raw in re.findall(r"```json\n([^\n]+)\n```", guide)]
-        commands = ("init", "apply", "apply", "admit", "apply", "apply")
+        commands = ("init", "apply", "apply", "apply", "admit", "apply", "apply")
         self.assertEqual(len(commands), len(inputs))
         project = self.project / "guide"
         project.mkdir()
         results = [run(project, command, data) for command, data in zip(commands, inputs)]
-        self.assertEqual("allowed", results[3]["decision"])
+        self.assertEqual("allowed", results[4]["decision"])
         self.assertTrue(run(project, "status")["coverage"][0]["execution_observed"])
 
     def test_morning_summary_includes_unassigned_scope_and_a_real_stop(self):

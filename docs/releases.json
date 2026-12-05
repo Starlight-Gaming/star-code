@@ -1,14 +1,42 @@
 {
   "format": 1,
-  "latest": "v0.2.1",
+  "latest": "v0.3",
   "releases": [
+    {
+      "version": "0.3.0",
+      "display_version": "v0.3",
+      "tag": "v0.3",
+      "date": "2026-12-05",
+      "channel": "release",
+      "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
+      "sha256": "51754a2d15b382833e2c21f0fc60a252c3564e9599e6234ecef186e32bc4b947",
+      "bytes": 260738,
+      "min_python": "3.9",
+      "schema_version": 1,
+      "adapters": [
+        "antigravity",
+        "chatgpt",
+        "claude",
+        "manual",
+        "opencode"
+      ],
+      "changelog": [
+        "Added Code Privacy as the eleventh canonical skill and first-loaded mandatory foundation across all five adapters (including --foundations-only).",
+        "Added offline zero-telemetry local privacy scanner and fail-closed publication gate (starcode.py privacy scan|staged|git|text|archive|gate|init-config) covering files, staged diffs, Git author/committer/trailers/refs/history, draft text, and ZIP archives.",
+        "Added worker privacy initialization handshake, project-wide privacy incident pause, exact-fingerprint owner disclosures, and default-on API_MAP.md/CODE_MAP.md ownership in Code Bounds plus public transparency maps."
+      ],
+      "known_limitations": [
+        "Installs no automatic Git or host hooks; relies on host controls and deterministic local CLI checks.",
+        "Local scanner runs offline with zero telemetry, which is separate from your host AI provider's own prompt and session handling."
+      ]
+    },
     {
       "version": "0.2.1",
       "display_version": "v0.2.1",
       "tag": "v0.2.1",
       "date": "2026-12-04",
       "channel": "release",
-      "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
+      "url": "https://github.com/Starlight-Gaming/star-code/releases/download/v0.2.1/star-code-v0.2.1.zip",
       "sha256": "0d4a77ed32779ce2d4e799c0e180b68b19aa0070a1a0064cac3d827b730edeab",
       "bytes": 197089,
       "min_python": "3.9",
@@ -25,7 +53,9 @@
         "Added automatic rollback for interrupted local-bundle install.py upgrades and fixed Claude quality command schema links.",
         "Added opt-in workflow signoff --require-recheck and opt-in install.py --foundations-only startup rule."
       ],
-      "known_limitations": []
+      "known_limitations": [
+        "Older release prior to v0.3: does not include the mandatory Code Privacy foundation, local privacy scanner, or project-wide privacy incident pause."
+      ]
     },
     {
       "version": "0.2.0",
@@ -51,7 +81,8 @@
         "Added user-controlled /update, /upgrade, and /versions commands with verified integrity, compatibility checks, and automatic rollback."
       ],
       "known_limitations": [
-        "Predates v0.2.1 preview-token binding, local-bundle upgrade rollback, Claude quality schema link fix, --require-recheck, and --foundations-only."
+        "Predates v0.2.1 preview-token binding, local-bundle upgrade rollback, Claude quality schema link fix, --require-recheck, and --foundations-only.",
+        "Older release prior to v0.3: does not include the mandatory Code Privacy foundation, local privacy scanner, or project-wide privacy incident pause."
       ]
     },
     {
@@ -75,7 +106,8 @@
         "Trimmed startup instructions by 38-43%, strengthened all ten canonical skills, bundled MIT LICENSE, and added upgrade/merge support."
       ],
       "known_limitations": [
-        "Does not include /update, /upgrade, /versions, the optional learning game, or the v0.2 systems-verification references."
+        "Does not include /update, /upgrade, /versions, the optional learning game, or the v0.2 systems-verification references.",
+        "Older release prior to v0.3: does not include the mandatory Code Privacy foundation, local privacy scanner, or project-wide privacy incident pause."
       ]
     },
     {
@@ -99,7 +131,8 @@
         "Earlier beta release with automatic first-idea onboarding, project profile reuse, and /explain."
       ],
       "known_limitations": [
-        "Predates MIT LICENSE bundling in shipped adapters, startup footprint reduction, /update, /upgrade, /versions, and v0.2 references."
+        "Predates MIT LICENSE bundling in shipped adapters, startup footprint reduction, /update, /upgrade, /versions, and v0.2 references.",
+        "Older release prior to v0.3: does not include the mandatory Code Privacy foundation, local privacy scanner, or project-wide privacy incident pause."
       ]
     }
   ]

@@ -624,8 +624,11 @@ class VersionManagementTests(unittest.TestCase):
                 lean = mod.render(ROOT, include_onboarding=False)
                 self.assertLess(len(lean[rule_path]), len(full[rule_path]) - 1000)
                 lean_text = lean[rule_path].decode("utf-8")
+                self.assertIn("# Code Privacy", lean_text)
                 self.assertIn("# Code Bounds", lean_text)
                 self.assertIn("# Plain English", lean_text)
+                self.assertLess(lean_text.index("# Code Privacy"), lean_text.index("# Code Bounds"))
+                self.assertLess(lean_text.index("# Code Bounds"), lean_text.index("# Plain English"))
                 self.assertNotIn("Ask only missing core choices", lean_text)
                 self.assertTrue(any(p.endswith("skills/cross-code/SKILL.md") for p in lean))
 
@@ -637,7 +640,9 @@ class VersionManagementTests(unittest.TestCase):
             )
             self.assertEqual(json.loads(proc.stdout)["summary"], "installed")
             rule = (project / ".claude/rules/star-code.md").read_text(encoding="utf-8")
+            self.assertIn("# Code Privacy", rule)
             self.assertIn("# Code Bounds", rule)
+            self.assertLess(rule.index("# Code Privacy"), rule.index("# Code Bounds"))
             self.assertNotIn("Ask only missing core choices", rule)
             self.assertTrue((project / ".claude/commands/star-start.md").is_file())
 

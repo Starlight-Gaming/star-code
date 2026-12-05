@@ -32,12 +32,14 @@ class OpenCodeFiles(unittest.TestCase):
 
     def test_startup_is_independent_of_commands(self):
         startup = self.files["AGENTS.md"].decode()
-        for skill in ["code-bounds", "plain-english"]:
+        for skill in ["code-privacy", "code-bounds", "plain-english"]:
             path = f".opencode/skills/{skill}/SKILL.md"
             self.assertIn(path, startup)
             body = self.files[path].decode().split("\n---\n", 1)[1].strip()
             installed_body = body.replace("](references/", f"](.opencode/skills/{skill}/references/")
             self.assertIn(installed_body, startup)
+        self.assertLess(startup.index("# Code Privacy"), startup.index("# Code Bounds"))
+        self.assertLess(startup.index("# Code Bounds"), startup.index("# Plain English"))
         self.assertIn(".opencode/starcode.py --project . start", startup)
         self.assertIn("ordinary", startup)
         self.assertNotIn(".opencode/opencode.json", self.files)

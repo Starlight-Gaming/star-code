@@ -104,7 +104,7 @@ class ExperienceCommands(unittest.TestCase):
             self.assertIsInstance(options, list)
             self.assertGreaterEqual(len(options), 2)
             self.assertTrue(all(isinstance(option, str) and option.strip() for option in options))
-        self.assertEqual(set(form["foundations"]), {"code-bounds", "plain-english"})
+        self.assertEqual(form["foundations"], ["code-privacy", "code-bounds", "plain-english"])
         self.assertFalse(form["saved"])
         self.assertEqual(list(self.project.iterdir()), [])
 
@@ -294,13 +294,16 @@ class ExperienceCommands(unittest.TestCase):
         for arguments in ((), ("ask", "Describe the next step")):
             with self.subTest(arguments=arguments):
                 response = self.output(*arguments).lower().replace("-", " ")
+                self.assertIn("code privacy", response)
                 self.assertIn("code bounds", response)
                 self.assertIn("plain english", response)
+                self.assertLess(response.index("# code privacy"), response.index("# code bounds"))
+                self.assertLess(response.index("# code bounds"), response.index("# plain english"))
         self.assertEqual(list(self.project.iterdir()), [])
 
     def test_specialist_routes_are_individually_reachable(self):
         registry = json.loads((BUNDLE / "shared" / "commands.json").read_text("utf-8"))
-        for command in ("design", "structure", "clean", "test", "review", "bounds",
+        for command in ("privacy", "design", "structure", "clean", "test", "review", "bounds",
                         "hygiene", "compression"):
             with self.subTest(command=command):
                 response = self.output(command).lower().replace("-", " ")

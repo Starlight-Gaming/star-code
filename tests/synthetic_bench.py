@@ -601,6 +601,8 @@ def run_deterministic_suite() -> dict:
         t09 = root / "t09_unattended"
         t09.mkdir()
         p1 = _cli(t09, "workflow", "init", "--run-id", "u1", "--target", "synth", "--revision", "r1", "--source-owner", "lead")
+        for worker in ("w1", "w2", "w3"):
+            _cli(t09, "workflow", "privacy-init", "--owner", worker)
         p2 = _cli(t09, "workflow", "grant", "--decision", "Run safe tasks overnight", "--instruction", "rules-v3",
                   "--task", "a", "--task", "b", "--task", "c", "--root", "src", "--action", "read", "--action", "write", "--action", "test",
                   "--unattended", "--until", "tasks-complete")
@@ -656,6 +658,7 @@ def run_deterministic_suite() -> dict:
         t12 = root / "t12_blocked"
         t12.mkdir()
         _cli(t12, "workflow", "init", "--run-id", "b1", "--target", "synth", "--revision", "r1", "--source-owner", "lead")
+        _cli(t12, "workflow", "privacy-init", "--owner", "w1")
         _cli(t12, "workflow", "grant", "--decision", "Allow read and supervised delete", "--instruction", "r1",
              "--task", "safe", "--task", "sens", "--root", "src", "--action", "read", "--action", "delete",
              "--sensitive", "delete", "--unattended", "--until", "tasks-complete")

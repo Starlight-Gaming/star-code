@@ -42,10 +42,10 @@ class SurfaceGateTests(unittest.TestCase):
 
     def test_startup_rule_footprints_stay_compact(self):
         budgets = {
-            ("antigravity", ".agents/plugins/star-code/rules/AGENTS.md"): 5200,
-            ("claude", ".claude/rules/star-code.md"): 5500,
-            ("chatgpt", "AGENTS.md"): 6300,
-            ("opencode", "AGENTS.md"): 5300,
+            ("antigravity", ".agents/plugins/star-code/rules/AGENTS.md"): 8400,
+            ("claude", ".claude/rules/star-code.md"): 8600,
+            ("chatgpt", "AGENTS.md"): 9800,
+            ("opencode", "AGENTS.md"): 8500,
         }
         for (adapter, target), limit in budgets.items():
             with self.subTest(adapter=adapter):
@@ -63,16 +63,22 @@ class SurfaceGateTests(unittest.TestCase):
         wf_parser = subparsers.choices["workflow"]
         wf_sub = next(a for a in wf_parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
         valid_wf = set(wf_sub.choices)
+        priv_parser = subparsers.choices["privacy"]
+        priv_sub = next(a for a in priv_parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
+        valid_priv = set(priv_sub.choices)
         audit_parser = subparsers.choices["audit"]
         valid_audit = set(next(a for a in audit_parser._actions if a.dest == "target").choices)
 
         docs = [
             ROOT / "README.md",
+            ROOT / "API_MAP.md",
+            ROOT / "CODE_MAP.md",
+            ROOT / "PRIVACY.md",
             ROOT / "shared/protocol.md",
             *sorted((ROOT / "skills").rglob("*.md")),
             *sorted((ROOT / "adapters").glob("*.md")),
         ]
-        cmd_re = re.compile(r"starcode\.py\s+(?:--project\s+\S+\s+)?([a-z]+)(?:\s+([a-z]+))?")
+        cmd_re = re.compile(r"starcode\.py\s+(?:--project\s+\S+\s+)?([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?")
         for doc in docs:
             text = doc.read_text(encoding="utf-8")
             for match in cmd_re.finditer(text):
@@ -80,9 +86,11 @@ class SurfaceGateTests(unittest.TestCase):
                 if cmd in {"--help"}:
                     continue
                 self.assertIn(cmd, valid_commands, f"Unknown starcode.py command {cmd!r} in {doc.relative_to(ROOT)}")
-                if cmd == "workflow" and sub and not sub.startswith("<"):
+                if cmd == "workflow" and sub and not sub.startswith(("<", "-")):
                     self.assertIn(sub, valid_wf, f"Unknown workflow subcommand {sub!r} in {doc.relative_to(ROOT)}")
-                if cmd == "audit" and sub and not sub.startswith("<"):
+                if cmd == "privacy" and sub and not sub.startswith(("<", "-")):
+                    self.assertIn(sub, valid_priv, f"Unknown privacy subcommand {sub!r} in {doc.relative_to(ROOT)}")
+                if cmd == "audit" and sub and not sub.startswith(("<", "-")):
                     self.assertIn(sub, valid_audit, f"Unknown audit target {sub!r} in {doc.relative_to(ROOT)}")
 
     def test_all_skill_markdown_links_resolve_inside_skill(self):
