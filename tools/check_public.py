@@ -47,7 +47,7 @@ PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT, RELEASES_CATALOG}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
 MANUAL_RELEASE = REPOSITORY + "/releases/tag/v0.3-manual.1"
-SITE_LINKS = {REPOSITORY, "star-code-beta.zip", "code.html", "testing/"} | {
+SITE_LINKS = {REPOSITORY, "index.html", "star-code-beta.zip", "code.html", "testing/", "experimental/"} | {
     f"code.html?file=adapters/{name}.md" for name in ("ANTIGRAVITY", "CHATGPT", "CLAUDE", "OPENCODE")
 }
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
@@ -70,7 +70,7 @@ class SiteCheck(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("textarea",)
     allowed_tags = set("html head meta title link body header nav a span div main section img h1 h2 h3 "
                        "p br figure figcaption strong small details summary pre code footer".split())
-    allowed_attrs = set("alt aria-hidden aria-label aria-labelledby charset class content download "
+    allowed_attrs = set("alt aria-current aria-hidden aria-label aria-labelledby charset class content download "
                         "fetchpriority href http-equiv id lang name property rel src".split())
 
     def __init__(self, reader, release_names):
