@@ -55,10 +55,10 @@ def _extract_python_snippet(command: str) -> str:
     return command[len(prefix):-len(suffix)]
 
 
-def _mock_experimental_checkout(base: Path) -> Path:
+def _mock_experimental_checkout(base: Path, source_root: Path) -> Path:
     """Create a synthetic Experimental checkout when the branch does not exist yet."""
     dest = base / "mock-experimental"
-    shutil.copytree(ROOT / "docs", dest / "docs")
+    shutil.copytree(source_root / "docs", dest / "docs")
     index_path = dest / "docs" / "index.html"
     index_text = index_path.read_text(encoding="utf-8")
     if stager.EXPERIMENTAL_BRANCH_URL not in index_text:
@@ -71,11 +71,26 @@ def _mock_experimental_checkout(base: Path) -> Path:
     return dest
 
 
+def _resolve_channel_sources(base: Path) -> tuple[Path, Path, Path]:
+    main_src = base / "main-ref"
+    if not _extract_git_ref("main", main_src):
+        main_src = ROOT
+    test_src = base / "testing-ref"
+    if not _extract_git_ref("Testing", test_src):
+        test_src = main_src
+    exp_src = base / "experimental-ref"
+    if not _extract_git_ref("Experimental", exp_src):
+        exp_src = _mock_experimental_checkout(base, main_src)
+    return main_src, test_src, exp_src
+
+
 class TestStageThreeChannels(unittest.TestCase):
     def test_main_only_staging(self):
         with tempfile.TemporaryDirectory(prefix="star-code-pages-main-") as tmp:
-            out = Path(tmp) / "_site"
-            summary = stager.stage_site(ROOT, None, out)
+            base = Path(tmp)
+            main_src, _, _ = _resolve_channel_sources(base)
+            out = base / "_site"
+            summary = stager.stage_site(main_src, None, out)
             self.assertFalse(summary["testing_staged"])
             self.assertFalse(summary["experimental_staged"])
             self.assertTrue((out / ".nojekyll").is_file())
@@ -83,23 +98,27 @@ class TestStageThreeChannels(unittest.TestCase):
             self.assertFalse((out / "testing").exists())
             self.assertFalse((out / "experimental").exists())
 
+    def test_rejects_experimental_catalog_as_stable_root(self):
+        with tempfile.TemporaryDirectory(prefix="star-code-pages-guard-") as tmp:
+            base = Path(tmp)
+            _, _, exp_src = _resolve_channel_sources(base)
+            catalog = json.loads((exp_src / "docs" / "releases.json").read_text(encoding="utf-8"))
+            if any(e.get("channel") == "experimental" for e in catalog.get("releases", [])):
+                with self.assertRaises(ValueError):
+                    stager.stage_site(exp_src, None, base / "_site")
+
     def test_three_channel_staging_navigation_and_tamper_rejection(self):
         with tempfile.TemporaryDirectory(prefix="star-code-pages-three-") as tmp:
             base = Path(tmp)
             out = base / "_site"
-            exp_src = base / "exp-ref"
-            if not _extract_git_ref("Experimental", exp_src):
-                exp_src = _mock_experimental_checkout(base)
-            test_src = base / "testing-ref"
-            if not _extract_git_ref("Testing", test_src):
-                test_src = ROOT
+            main_src, test_src, exp_src = _resolve_channel_sources(base)
 
-            summary = stager.stage_site(ROOT, test_src, out, experimental_root_dir=exp_src)
+            summary = stager.stage_site(main_src, test_src, out, experimental_root_dir=exp_src)
             self.assertTrue(summary["testing_staged"])
             self.assertTrue(summary["experimental_staged"])
             self.assertEqual(
                 (out / "star-code-beta.zip").read_bytes(),
-                (ROOT / "docs" / "star-code-beta.zip").read_bytes(),
+                (main_src / "docs" / "star-code-beta.zip").read_bytes(),
             )
             self.assertEqual(
                 (out / "testing" / "star-code-beta.zip").read_bytes(),
@@ -111,6 +130,13 @@ class TestStageThreeChannels(unittest.TestCase):
             )
             self.assertFalse((out / "testing" / ".nojekyll").exists())
             self.assertFalse((out / "experimental" / ".nojekyll").exists())
+
+            # All three channels expose distinct archives when built from distinct branches.
+            if main_src != test_src and test_src != exp_src:
+                self.assertEqual(
+                    len({summary["main_zip_sha256"], summary["testing_zip_sha256"], summary["experimental_zip_sha256"]}),
+                    3,
+                )
 
             # All three channels expose consistent Stable, Testing, and Experimental links.
             for rel, expected_links in (
@@ -136,7 +162,7 @@ class TestStageThreeChannels(unittest.TestCase):
             exp_helper.write_bytes(orig_helper + b"\n# tamper\n")
             with self.assertRaises(ValueError):
                 stager.verify_staged_output(
-                    ROOT,
+                    main_src,
                     test_src,
                     out,
                     experimental_root_dir=exp_src,
@@ -152,7 +178,7 @@ class TestStageThreeChannels(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 stager.verify_staged_output(
-                    ROOT,
+                    main_src,
                     test_src,
                     out,
                     experimental_root_dir=exp_src,
@@ -162,13 +188,13 @@ class TestStageThreeChannels(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="star-code-pages-url-") as tmp:
             base = Path(tmp)
             out = base / "_site"
-            exp_src = _mock_experimental_checkout(base)
+            main_src, test_src, exp_src = _resolve_channel_sources(base)
             with self.assertRaises(ValueError):
-                stager.stage_site(ROOT, ROOT, out, testing_url="http://example.invalid/testing/")
+                stager.stage_site(main_src, test_src, out, testing_url="http://example.invalid/testing/")
             with self.assertRaises(ValueError):
                 stager.stage_site(
-                    ROOT,
-                    ROOT,
+                    main_src,
+                    test_src,
                     out,
                     experimental_root_dir=exp_src,
                     experimental_url="http://example.invalid/experimental/",
@@ -178,13 +204,7 @@ class TestStageThreeChannels(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="star-code-pages-e2e-") as tmp:
             base = Path(tmp)
             site_dir = base / "_site"
-
-            test_src = base / "testing-ref"
-            if not _extract_git_ref("Testing", test_src):
-                test_src = ROOT
-            exp_src = base / "experimental-ref"
-            if not _extract_git_ref("Experimental", exp_src):
-                exp_src = _mock_experimental_checkout(base)
+            main_src, test_src, exp_src = _resolve_channel_sources(base)
 
             requested_paths: list[str] = []
 
@@ -195,50 +215,52 @@ class TestStageThreeChannels(unittest.TestCase):
 
             handler = partial(RecordingHandler, directory=str(site_dir))
             server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-            port = server.server_address[1]
-            summary = stager.stage_site(
-                ROOT,
-                test_src,
-                site_dir,
-                testing_url=f"http://127.0.0.1:{port}/testing/",
-                experimental_root_dir=exp_src,
-                experimental_url=f"http://127.0.0.1:{port}/experimental/",
-            )
-            self.assertTrue(summary["testing_staged"])
-            self.assertTrue(summary["experimental_staged"])
-
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
             try:
-                for channel, expected_sha, expected_version in (
-                    ("testing", summary["testing_zip_sha256"], summary["testing_version"]),
-                    ("experimental", summary["experimental_zip_sha256"], summary["experimental_version"]),
-                ):
-                    requested_paths.clear()
-                    proj = base / f"proj-{channel}"
-                    proj.mkdir()
-                    recipe = json.loads((site_dir / channel / "install.txt").read_text(encoding="utf-8"))
-                    snippet = _extract_python_snippet(recipe["command"])
-                    result = subprocess.run(
-                        [sys.executable, "-I", "-B", "-c", snippet, "antigravity"],
-                        cwd=proj,
-                        capture_output=True,
-                        text=True,
-                        timeout=60,
-                    )
-                    self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
-                    report = json.loads(result.stdout)
-                    self.assertEqual(report["version"], expected_version)
-                    self.assertEqual(report["archive_sha256"], expected_sha)
-                    self.assertTrue((proj / ".star-code-install-antigravity.json").is_file())
-                    self.assertEqual(
-                        requested_paths,
-                        [f"/{channel}/install-star-code.py", f"/{channel}/star-code-beta.zip"],
-                    )
+                port = server.server_address[1]
+                summary = stager.stage_site(
+                    main_src,
+                    test_src,
+                    site_dir,
+                    testing_url=f"http://127.0.0.1:{port}/testing/",
+                    experimental_root_dir=exp_src,
+                    experimental_url=f"http://127.0.0.1:{port}/experimental/",
+                )
+                self.assertTrue(summary["testing_staged"])
+                self.assertTrue(summary["experimental_staged"])
+
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    for channel, expected_sha, expected_version in (
+                        ("testing", summary["testing_zip_sha256"], summary["testing_version"]),
+                        ("experimental", summary["experimental_zip_sha256"], summary["experimental_version"]),
+                    ):
+                        requested_paths.clear()
+                        proj = base / f"proj-{channel}"
+                        proj.mkdir()
+                        recipe = json.loads((site_dir / channel / "install.txt").read_text(encoding="utf-8"))
+                        snippet = _extract_python_snippet(recipe["command"])
+                        result = subprocess.run(
+                            [sys.executable, "-I", "-B", "-c", snippet, "antigravity"],
+                            cwd=proj,
+                            capture_output=True,
+                            text=True,
+                            timeout=60,
+                        )
+                        self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+                        report = json.loads(result.stdout)
+                        self.assertEqual(report["version"], expected_version)
+                        self.assertEqual(report["archive_sha256"], expected_sha)
+                        self.assertTrue((proj / ".star-code-install-antigravity.json").is_file())
+                        self.assertEqual(
+                            requested_paths,
+                            [f"/{channel}/install-star-code.py", f"/{channel}/star-code-beta.zip"],
+                        )
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=5)
             finally:
-                server.shutdown()
                 server.server_close()
-                thread.join(timeout=5)
 
 
 if __name__ == "__main__":
