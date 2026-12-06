@@ -537,12 +537,13 @@ def _grant(state, event, private_terms=()):
         "schema_version": 1, "run_id": state["run_id"], "target": state["target"],
         "recorded_at": datetime.now(timezone.utc).isoformat(),
         "revision": state["revision"], "generation": (previous["generation"] if previous else 0) + 1,
-        "instruction": _text(event.get("instruction"), "instruction"),
+        "instruction": _safe_journal_text(event.get("instruction"), "instruction", private_terms),
         "source": "owner", "decision": decision, "status": "active",
         "tasks": tasks, "actions": actions, "roots": roots,
         "rules": _rules(event, tasks, roots, actions),
         "exclude": _paths(event, "exclude"), "sensitive": sensitive,
-        "conditions": _strings(event, "conditions"), "until": until, "unattended": unattended,
+        "conditions": [_safe_journal_text(c, "conditions", private_terms) for c in _strings(event, "conditions")],
+        "until": until, "unattended": unattended,
     }
     _check_owners(approval, state["tasks"])
     state["approval"] = approval
@@ -758,14 +759,24 @@ def admit(state, request):
             if _overlap(path, ".star-code/privacy.json"):
                 raise ValueError("Incident assessment cannot read .star-code/privacy.json.")
             approval = state["approval"]
-            if approval:
-                if approval["status"] == "revoked":
-                    raise ValueError("The grant was revoked. End all affected work.")
-                _current_generation(request.get("generation"), approval["generation"])
-                if not any(_within(path, root) for root in approval["roots"]):
-                    raise ValueError("Incident assessment path exceeds the granted roots.")
-                if any(_overlap(path, excluded) for excluded in approval["exclude"]):
-                    raise ValueError("The requested resource overlaps an excluded path.")
+            if not approval:
+                raise ValueError("There is no active grant.")
+            if approval["status"] == "revoked":
+                raise ValueError("The grant was revoked. End all affected work.")
+            if approval["status"] not in {"active", "paused"}:
+                raise ValueError("There is no active grant.")
+            _current_generation(request.get("generation"), approval["generation"])
+            if request.get("instruction") != approval["instruction"]:
+                raise ValueError("Refresh the actual-read instruction receipt.")
+            _expire(approval)
+            if "read" not in approval["actions"]:
+                raise ValueError("The action exceeds the assignment or owner grant.")
+            if not any(_within(path, root) for root in approval["roots"]):
+                raise ValueError("Incident assessment path exceeds the granted roots.")
+            if any(_overlap(path, excluded) for excluded in approval["exclude"]):
+                raise ValueError("The requested resource overlaps an excluded path.")
+            if not set(approval["conditions"]) <= set(_strings(request, "satisfied")):
+                raise ValueError("A recorded approval condition remains unmet.")
             return {"decision": "allowed", "reason": "Supervised read-only incident assessment permitted during active Code Privacy pause."}
 
         approval = state["approval"]

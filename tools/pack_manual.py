@@ -10,10 +10,10 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "v0.3"
+VERSION = "v0.4-experimental"
 FROZEN = {
-    "install-star-code.py": "bceafdc03b7e7503326b13296fa67b0d419fe6e37a0499bab391ee23c71fb227",
-    "star-code-beta.zip": "51754a2d15b382833e2c21f0fc60a252c3564e9599e6234ecef186e32bc4b947",
+    "install-star-code.py": "140af7d465286324547c2cdedfbe3a2b1abe59e50cce6351d0145c5f87a67cad",
+    "star-code-beta.zip": "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c",
 }
 # Asset suffix, pinned adapter ID, display name, and app-specific activation.
 KITS = (
@@ -134,7 +134,7 @@ def matches_or_absent(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/manual-v0.3")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist/manual-v0.4-experimental")
     output = parser.parse_args().output.absolute()
     if output.resolve() != Path(os.path.abspath(output)):
         parser.exit(1, "Choose a regular destination directory.\n")

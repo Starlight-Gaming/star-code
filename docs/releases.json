@@ -9,8 +9,8 @@
       "date": "2026-12-05",
       "channel": "experimental",
       "url": "https://starlight-gaming.github.io/star-code/experimental/star-code-beta.zip",
-      "sha256": "d85fc97a2d694d9e718dca6c9813f256caeab8862ec131307e7b91458ea20132",
-      "bytes": 282508,
+      "sha256": "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c",
+      "bytes": 297190,
       "min_python": "3.9",
       "schema_version": 1,
       "adapters": [
@@ -38,8 +38,8 @@
       "date": "2026-12-05",
       "channel": "release",
       "url": "https://starlight-gaming.github.io/star-code/star-code-beta.zip",
-      "sha256": "51754a2d15b382833e2c21f0fc60a252c3564e9599e6234ecef186e32bc4b947",
-      "bytes": 260738,
+      "sha256": "fcc86ba3e62b45f9763ab5ecc3bf22df591310842f68340faac9e60b276e5cde",
+      "bytes": 267107,
       "min_python": "3.9",
       "schema_version": 1,
       "adapters": [

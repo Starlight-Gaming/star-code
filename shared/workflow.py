@@ -319,8 +319,8 @@ def run(project, command, payload=None):
         if kind in authority.EVENTS:
             try:
                 private_terms = tuple(privacy.load_private_config(Path(project)).get("private_terms", ()))
-            except (OSError, ValueError):
-                private_terms = ()
+            except OSError as exc:
+                raise ValueError(f"Could not read .star-code/privacy.json: {privacy._os_error_reason(exc)}") from exc
             result = authority.apply(state, event, private_terms=private_terms)
         elif kind in evidence.OPERATIONS:
             if authority._active_incident(state):

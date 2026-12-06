@@ -288,6 +288,31 @@ class WorkflowCliAndAuditTests(unittest.TestCase):
         self.assertEqual(sc["count"], 2)
         self.assertEqual(sc["no_trigger"], 1)
 
+    def test_audit_instructions_resolves_dot_relative_links_and_rejects_escapes(self):
+        rules_dir = self.project / ".claude/rules"
+        shared_dir = self.project / ".claude/shared"
+        rules_dir.mkdir(parents=True)
+        shared_dir.mkdir(parents=True)
+        (rules_dir / "helper.md").write_text("# Helper\n", encoding="utf-8")
+        (shared_dir / "proto.md").write_text("# Proto\n", encoding="utf-8")
+        (rules_dir / "main.md").write_text(
+            "# Main\n\nSee [helper](./helper.md), [proto](../shared/proto.md), and [escape](../../../outside.md).\n",
+            encoding="utf-8",
+        )
+        inst = json.loads(_run_cli(self.project, "audit", "instructions").stdout)
+        self.assertEqual(
+            inst["broken_references"],
+            [{"file": ".claude/rules/main.md", "reference": "../../../outside.md"}],
+        )
+
+        # Installed Claude adapter rules also pass audit instructions with zero broken references
+        installed = self.project / "claude_proj"
+        installed.mkdir()
+        files = importlib.import_module("adapters.claude").render(ROOT)
+        install.apply(installed, "claude", files, "install")
+        claude_inst = json.loads(_run_cli(installed, "audit", "instructions").stdout)
+        self.assertEqual(claude_inst["broken_references"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

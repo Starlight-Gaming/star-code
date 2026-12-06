@@ -312,6 +312,8 @@ def load_catalog(catalog: str | Path | None = None) -> tuple[dict, Path | None]:
     """Load and validate the official release catalog (remote HTTPS or explicit local file)."""
     catalog_dir = None
     if catalog is not None:
+        if str(catalog).strip().lower().startswith(("http://", "https://")):
+            raise ReleaseError("Pass a local file path to --catalog, or omit --catalog to use the official HTTPS catalog.")
         cat_path = Path(catalog).absolute()
         _guard(cat_path)
         if not cat_path.is_file():

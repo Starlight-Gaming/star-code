@@ -18,13 +18,13 @@ import pack
 
 
 BUNDLE = "docs/star-code-beta.zip"
-BUNDLE_SHA256 = "d85fc97a2d694d9e718dca6c9813f256caeab8862ec131307e7b91458ea20132"
+BUNDLE_SHA256 = "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
 SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
-READER_SHA256 = "3facf5e1f19fc69774153045f31003254e3c008c5adffe8d079e16f29d66caed"
+READER_SHA256 = "fe22ada3eda6d55af840170d8135f18d74ff5ef52a3b56e0c95f6679c9772bbb"
 EXAMPLES_SCRIPT = "docs/examples.js"
 EXAMPLES_SHA256 = "23cde8e25d6c1b119efa5445f2005e35748d00a027cd4fde82433fce66929cad"
 INSTALL_SCRIPT = "docs/install.js"
@@ -34,9 +34,9 @@ INSTALL_PROMPT = "docs/install-prompt.txt"
 RELEASES_CATALOG = "docs/releases.json"
 INSTALL_SHA256 = {
     INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
-    INSTALL_HELPER: "56733622234edb114b0261a548eeb8342e63980ea46b1b422f694f09db77bb92",
-    INSTALL_RECIPE: "45113721bff93fdf5b2fd00644ebfd39047fb6f3178c492deb31774e3024b63d",
-    RELEASES_CATALOG: "cb40d56809c4e91a335dd990cc8c81b7a6b0e3ebff1201e3a954420886022433",
+    INSTALL_HELPER: "140af7d465286324547c2cdedfbe3a2b1abe59e50cce6351d0145c5f87a67cad",
+    INSTALL_RECIPE: "ca3318c6dfa0e3c26fb1df2876dd990aa24f54ca9a37eabeebdff2484a746122",
+    RELEASES_CATALOG: "f4203086010f85d128e8f2753ce20df80ab4b4ab2b11bebae3dc7087cb489fbb",
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/experimental/"
 PROMPT_TEXT = (
@@ -218,6 +218,8 @@ def check_tree(root, expected):
         current = Path(folder)
         if current == root and ".git" in children:
             children.remove(".git")
+        if current == root and ".git" in files and not (current / ".git").is_symlink():
+            files = [f for f in files if f != ".git"]
         for child in children:
             path = current / child
             if path.is_symlink() or path.relative_to(root).as_posix() not in directories:
