@@ -135,15 +135,41 @@ def _handoff_summary(state, payload):
         if isinstance(item, dict) and item.get("status") not in {"verified", "rejected"}
     )
     approval = state["approval"] or {}
+    if not state["approval"]:
+        grant_status = "no-grant"
+    else:
+        grant_status = approval.get("status", "unknown")
+        if grant_status == "active":
+            try:
+                authority._expire(approval)
+            except ValueError:
+                grant_status = "expired"
+    task_status = task.get("status")
+    if active_incidents:
+        effective_status = "privacy-paused"
+    elif grant_status == "revoked":
+        effective_status = "grant-revoked"
+    elif grant_status == "paused":
+        effective_status = "grant-paused"
+    elif grant_status == "expired":
+        effective_status = "grant-expired"
+    elif grant_status == "no-grant" or task_id not in (approval.get("tasks") or []):
+        effective_status = "grant-missing"
+    else:
+        effective_status = task_status
     return {
         "mode": "read-only",
         "task": task_id,
         "owner": owner,
         "revision": state["revision"],
         "roots": list(task.get("roots") or []),
+        "exclude": list(approval.get("exclude") or []),
         "actions": list(task.get("actions") or []),
+        "sensitive": list(approval.get("sensitive") or []),
         "depends": list(task.get("depends") or []),
-        "status": task.get("status"),
+        "status": effective_status,
+        "task_status": task_status,
+        "grant_status": grant_status,
         "privacy_policy_digest": policy_digest,
         "worker_privacy_initialized": privacy_ready,
         "active_privacy_incident": bool(active_incidents),
@@ -313,12 +339,15 @@ def run(project, command, payload=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("init", "apply", "admit", "status", "handoff", "morning"))
+    parser.add_argument(
+        "command",
+        choices=("init", "apply", "admit", "status", "handoff", "handoff-summary", "morning", "passes"),
+    )
     parser.add_argument("--project", type=Path, default=Path.cwd(),
                         help="selected project directory (default: current directory)")
     args = parser.parse_args(argv)
     try:
-        payload = {} if args.command in {"status", "morning"} else json.load(sys.stdin)
+        payload = {} if args.command in {"status", "morning", "passes"} else json.load(sys.stdin)
         result = run(args.project, args.command, payload)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         return 3 if args.command == "admit" and result["decision"] == "held" else 0

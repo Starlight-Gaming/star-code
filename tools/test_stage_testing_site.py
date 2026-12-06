@@ -7,6 +7,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -55,6 +56,113 @@ def _extract_python_snippet(command: str) -> str:
     return command[len(prefix):-len(suffix)]
 
 
+def _rewrite_docs_to_stable(docs_dir: Path, *, keep_top_for_testing: bool = False) -> None:
+    """Normalize a channel docs copy into a valid Stable (or Testing-ready) docs directory."""
+    site_root = stager.SITE_ROOT
+    exp_root = f"{site_root}experimental/"
+    test_root = f"{site_root}testing/"
+
+    bundle_bytes = (docs_dir / "star-code-beta.zip").read_bytes()
+    bundle_sha = stager.digest(bundle_bytes)
+    bundle_len = len(bundle_bytes)
+
+    helper_path = docs_dir / "install-star-code.py"
+    old_helper_raw = helper_path.read_bytes()
+    old_helper_len = len(old_helper_raw)
+    old_helper_sha = stager.digest(old_helper_raw)
+    helper_text = old_helper_raw.decode("utf-8")
+    for ch_prefix in (exp_root, test_root):
+        helper_text = helper_text.replace(ch_prefix, site_root)
+    new_helper_raw = helper_text.encode("utf-8")
+    new_helper_len = len(new_helper_raw)
+    new_helper_sha = stager.digest(new_helper_raw)
+    helper_path.write_bytes(new_helper_raw)
+
+    recipe_path = docs_dir / "install.txt"
+    recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
+    if isinstance(recipe.get("package"), dict):
+        recipe["package"]["url"] = site_root + "star-code-beta.zip"
+        recipe["package"]["sha256"] = bundle_sha
+        recipe["package"]["bytes"] = bundle_len
+        if not keep_top_for_testing:
+            recipe["package"]["version"] = str(recipe["package"].get("version", "v0.3")).replace("-experimental", "")
+    if isinstance(recipe.get("helper"), dict):
+        recipe["helper"]["url"] = site_root + "install-star-code.py"
+        recipe["helper"]["sha256"] = new_helper_sha
+    cmd = str(recipe.get("command") or "")
+    for ch_prefix in (exp_root, test_root):
+        cmd = cmd.replace(ch_prefix, site_root)
+    cmd = cmd.replace(f"response.read({old_helper_len + 1})", f"response.read({new_helper_len + 1})")
+    cmd = cmd.replace(f"len(data) != {old_helper_len}", f"len(data) != {new_helper_len}")
+    cmd = cmd.replace(old_helper_sha, new_helper_sha)
+    recipe["command"] = cmd
+    recipe_path.write_bytes((json.dumps(recipe, indent=2) + "\n").encode("utf-8"))
+
+    prompt_path = docs_dir / "install-prompt.txt"
+    prompt_path.write_text(
+        f"Install Star Code in this project using the official setup at {site_root}install.txt",
+        encoding="utf-8",
+    )
+
+    catalog_path = docs_dir / "releases.json"
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    non_exp = [
+        dict(entry)
+        for entry in catalog.get("releases", [])
+        if entry.get("channel") != "experimental" and "/experimental/" not in str(entry.get("url", ""))
+    ]
+    if keep_top_for_testing or not non_exp:
+        top_entry = dict((catalog.get("releases") or [{}])[0])
+        top_entry["channel"] = "prerelease" if keep_top_for_testing else "release"
+        top_entry["url"] = site_root + "star-code-beta.zip"
+        top_entry["sha256"] = bundle_sha
+        top_entry["bytes"] = bundle_len
+        if not keep_top_for_testing:
+            ver_clean = str(top_entry.get("version", "0.3.0")).split("-")[0]
+            top_entry["version"] = ver_clean
+            top_entry["display_version"] = f"v{ver_clean}"
+            top_entry["tag"] = f"v{ver_clean}"
+        catalog["releases"] = [top_entry, *non_exp]
+    else:
+        catalog["releases"] = non_exp
+    top = catalog["releases"][0]
+    catalog["latest"] = top.get("display_version") or top.get("version")
+    catalog_path.write_bytes((json.dumps(catalog, indent=2) + "\n").encode("utf-8"))
+
+    stable_bar = stager._channel_bar_html(
+        "stable",
+        testing_segment="testing",
+        experimental_segment="experimental",
+    )
+    banner_re = re.compile(
+        r'\n?\s*<div class="preview-banner[^"]*"[^>]*>\s*<div class="shell preview-banner-inner">.*?</div>\s*</div>',
+        re.S,
+    )
+    for html_name in ("index.html", "code.html"):
+        html_path = docs_dir / html_name
+        page = html_path.read_text(encoding="utf-8")
+        for ch_prefix in (exp_root, test_root):
+            page = page.replace(ch_prefix, site_root)
+        page = banner_re.sub("", page)
+        if stager.CHANNEL_BAR_RE.search(page):
+            page = stager.CHANNEL_BAR_RE.sub(stable_bar, page, count=1)
+        html_path.write_text(page, encoding="utf-8")
+
+
+def _mock_stable_checkout(base: Path, source_root: Path) -> Path:
+    dest = base / "mock-stable"
+    shutil.copytree(source_root / "docs", dest / "docs")
+    _rewrite_docs_to_stable(dest / "docs", keep_top_for_testing=False)
+    return dest
+
+
+def _mock_testing_checkout(base: Path, source_root: Path) -> Path:
+    dest = base / "mock-testing"
+    shutil.copytree(source_root / "docs", dest / "docs")
+    _rewrite_docs_to_stable(dest / "docs", keep_top_for_testing=True)
+    return dest
+
+
 def _mock_experimental_checkout(base: Path, source_root: Path) -> Path:
     """Create a synthetic Experimental checkout when the branch does not exist yet."""
     dest = base / "mock-experimental"
@@ -71,16 +179,27 @@ def _mock_experimental_checkout(base: Path, source_root: Path) -> Path:
     return dest
 
 
+def _is_experimental_checkout(root: Path) -> bool:
+    catalog_path = root / "docs" / "releases.json"
+    if not catalog_path.is_file():
+        return False
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    return any(
+        e.get("channel") == "experimental" or "/experimental/" in str(e.get("url", ""))
+        for e in catalog.get("releases", [])
+    )
+
+
 def _resolve_channel_sources(base: Path) -> tuple[Path, Path, Path]:
     main_src = base / "main-ref"
     if not _extract_git_ref("main", main_src):
-        main_src = ROOT
+        main_src = _mock_stable_checkout(base, ROOT) if _is_experimental_checkout(ROOT) else ROOT
     test_src = base / "testing-ref"
     if not _extract_git_ref("Testing", test_src):
-        test_src = main_src
+        test_src = _mock_testing_checkout(base, ROOT) if _is_experimental_checkout(ROOT) else main_src
     exp_src = base / "experimental-ref"
     if not _extract_git_ref("Experimental", exp_src):
-        exp_src = _mock_experimental_checkout(base, main_src)
+        exp_src = ROOT if _is_experimental_checkout(ROOT) else _mock_experimental_checkout(base, main_src)
     return main_src, test_src, exp_src
 
 
@@ -131,8 +250,13 @@ class TestStageThreeChannels(unittest.TestCase):
             self.assertFalse((out / "testing" / ".nojekyll").exists())
             self.assertFalse((out / "experimental" / ".nojekyll").exists())
 
-            # All three channels expose distinct archives when built from distinct branches.
-            if main_src != test_src and test_src != exp_src:
+            # All three channels expose distinct archives when built from distinct source archives.
+            source_zips = {
+                stager.digest((main_src / "docs" / "star-code-beta.zip").read_bytes()),
+                stager.digest((test_src / "docs" / "star-code-beta.zip").read_bytes()),
+                stager.digest((exp_src / "docs" / "star-code-beta.zip").read_bytes()),
+            }
+            if len(source_zips) == 3:
                 self.assertEqual(
                     len({summary["main_zip_sha256"], summary["testing_zip_sha256"], summary["experimental_zip_sha256"]}),
                     3,

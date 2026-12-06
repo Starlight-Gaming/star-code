@@ -371,15 +371,22 @@ def _project_data_state(project: Path) -> dict:
     profile_db = project / ".star-code/profile.sqlite3"
     workflow_db = project / ".star-code/workflow.sqlite3"
     privacy_cfg = project / ".star-code/privacy.json"
+    privacy_cache = project / ".star-code/privacy-cache.json"
     state = {
         "has_profile": False,
         "has_workflow": False,
         "has_privacy_config": False,
+        "has_privacy_cache": False,
         "has_active_privacy_incident": False,
         "workflow_schema": 0,
         "digests": {},
     }
-    for key, path in (("profile", profile_db), ("workflow", workflow_db), ("privacy_config", privacy_cfg)):
+    for key, path in (
+        ("profile", profile_db),
+        ("workflow", workflow_db),
+        ("privacy_config", privacy_cfg),
+        ("privacy_cache", privacy_cache),
+    ):
         if path.exists():
             _guard(path)
             if path.is_file():
@@ -711,7 +718,8 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
     for entry in sorted_entries:
         ok, reasons = _check_compatibility(entry, inst["adapter"], data_state)
         if ok:
-            if latest_v is None:
+            is_experimental = entry.get("channel") == "experimental"
+            if latest_v is None and not is_experimental:
                 latest_v = entry["version"]
                 latest_disp = _display_version(entry)
             if installed_v == "unknown":
@@ -729,7 +737,7 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
                 "channel": entry.get("channel", "release"),
                 "direction": direction,
                 "is_installed": direction == "current",
-                "is_latest": entry["version"] == latest_v,
+                "is_latest": (not is_experimental) and entry["version"] == latest_v,
                 "changelog": entry.get("changelog", []),
                 "known_limitations": _known_limitations(entry),
             })
@@ -744,7 +752,9 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
     options = []
     for item in compatible:
         tags = []
-        if item["is_latest"]:
+        if item["channel"] == "experimental":
+            tags.append("experimental")
+        elif item["is_latest"]:
             tags.append("latest")
         if item["is_installed"]:
             tags.append("installed")
@@ -1054,6 +1064,7 @@ def change_version(
                     ".star-code/profile.sqlite3",
                     ".star-code/workflow.sqlite3",
                     ".star-code/privacy.json",
+                    ".star-code/privacy-cache.json",
                     "unrelated plugins and global settings",
                 ],
                 "restart_note": RESTART_NOTES.get(adapter_name, RESTART_NOTES["manual"]),

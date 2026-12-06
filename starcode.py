@@ -324,8 +324,10 @@ def source_selection(scope, name, first, last, *, project=None):
     cfg = priv.load_private_config(project if project is not None else scope)
     rel_for_check = path.relative_to(project).as_posix() if project is not None and path.is_relative_to(project) else name
     lowered = path.name.lower()
-    if (lowered == ".env"
-            or (lowered.startswith(".env.") and path.suffix.lower() not in {".example", ".sample", ".template"})
+    if (".star-code" in Path(rel_for_check).parts
+            or ".star-code" in path.relative_to(scope).parts
+            or lowered == ".env"
+            or (lowered.startswith(".env.") and path.suffix.lower() not in {".example", ".sample", ".template", ".dist"})
             or lowered in PRIVATE_FILENAMES
             or path.suffix.lower() in PRIVATE_SUFFIXES
             or priv.check_sensitive_filename(rel_for_check, cfg, surface="explain")):
@@ -1651,8 +1653,18 @@ def main(argv=None):
             print("Recommended specialists: " + ", ".join(result["recommended_specialists"]))
             if result["observations"]:
                 print("Observations: " + ", ".join(result["observations"]))
+            comp = result.get("comparison")
+            if isinstance(comp, dict):
+                print(
+                    f"Comparison vs {comp.get('previous_pass_id')}: "
+                    f"resolved={comp['resolved']}, unchanged={comp['unchanged']}, "
+                    f"new={comp['new']}, regressed={comp['regressed']}"
+                )
+                if comp.get("unverified_custom_findings"):
+                    print("Unverified custom findings (kept open): " + ", ".join(comp["unverified_custom_findings"]))
             for limit in result["coverage_limits"]:
                 print("Limit: " + limit)
+            print("Next step: " + result["next_step"])
             print(result["roadmap_offer"])
     elif command == "context-digest":
         eff = _efficiency_mod()
@@ -1664,15 +1676,48 @@ def main(argv=None):
         print(json.dumps(result, indent=2, ensure_ascii=False))
     elif command == "condense":
         eff = _efficiency_mod()
+        priv = _privacy_mod()
+        cfg = priv.load_private_config(project) if (args.file or args.redact) else None
         if args.file:
             target = safe_path(scope, args.file)
+            rel_for_check = (
+                target.relative_to(project).as_posix()
+                if target.is_relative_to(project)
+                else Path(args.file).as_posix()
+            )
+            lowered = target.name.lower()
+            if (
+                ".star-code" in Path(rel_for_check).parts
+                or ".star-code" in target.relative_to(scope).parts
+                or lowered == ".env"
+                or (lowered.startswith(".env.") and target.suffix.lower() not in {".example", ".sample", ".template", ".dist"})
+                or lowered in PRIVATE_FILENAMES
+                or target.suffix.lower() in PRIVATE_SUFFIXES
+                or priv.check_sensitive_filename(rel_for_check, cfg, surface="condense")
+            ):
+                raise ValueError(
+                    "This file may contain private configuration, identifiers or credentials. "
+                    "Select log or text output that is safe to condense."
+                )
             if not target.is_file():
                 raise ValueError("Choose an existing regular text file inside the approved scope.")
-            raw_text = target.read_text(encoding="utf-8", errors="replace")
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(target, flags), "rb") as source:
+                file_info = os.fstat(source.fileno())
+                if not stat.S_ISREG(file_info.st_mode):
+                    raise ValueError("Choose an existing regular text file inside the approved scope.")
+                raw_bytes = source.read()
+            if b"\x00" in raw_bytes:
+                raise ValueError("Select UTF-8 text output rather than binary data.")
+            raw_text = raw_bytes.decode("utf-8", errors="replace")
         else:
             raw_text = sys.stdin.read()
-        cfg = _privacy_mod().load_private_config(project) if args.redact else None
-        result = eff.condense_output(raw_text, max_lines=args.max_lines, redact=args.redact, config=cfg)
+        result = eff.condense_output(
+            raw_text,
+            max_lines=args.max_lines,
+            redact=args.redact,
+            config=cfg if args.redact else None,
+        )
         if args.json:
             print(json.dumps(result, indent=2, ensure_ascii=False))
         else:

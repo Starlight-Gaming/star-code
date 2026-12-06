@@ -643,11 +643,20 @@ def _pass_record(state, event, private_terms=()):
         raise ValueError("Pass mode must be quick, comprehensive, or followup.")
     baseline_revision = _safe_journal_text(event.get("baseline_revision"), "baseline_revision", private_terms)
     scope = _path(event.get("scope", "."))
+    if scope != ".":
+        _safe_journal_text(scope, "scope", private_terms)
     coverage = _safe_journal_text(event.get("coverage"), "coverage", private_terms)
-    open_findings = [_safe_journal_text(item, "open_findings", private_terms) for item in _strings(event, "open_findings")]
-    resolved_findings = [
+    open_findings = list(dict.fromkeys(
+        _safe_journal_text(item, "open_findings", private_terms) for item in _strings(event, "open_findings")
+    ))
+    resolved_findings = list(dict.fromkeys(
         _safe_journal_text(item, "resolved_findings", private_terms) for item in _strings(event, "resolved_findings")
-    ]
+    ))
+    overlap = sorted(set(open_findings) & set(resolved_findings))
+    if overlap:
+        raise ValueError(
+            f"Finding IDs cannot appear in both open_findings and resolved_findings: {', '.join(overlap)}"
+        )
     roadmap_offered = _boolean(event, "roadmap_offered")
     verification_status = _safe_journal_text(
         event.get("verification_status", "read-only-assessment"),

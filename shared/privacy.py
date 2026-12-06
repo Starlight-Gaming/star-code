@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+import tempfile
 import unicodedata
 import zipfile
 
@@ -49,6 +50,14 @@ DEFAULT_LIMITATIONS = (
 # Regexes are constructed without embedding literal private-pattern examples.
 _EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24})(?![A-Za-z0-9._%+-])")
 _PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----")
+_PRIVATE_KEY_BLOCK_RE = re.compile(
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----"
+)
+_UNCLOSED_PRIVATE_KEY_RE = re.compile(
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----(?:\r?\n(?:[A-Za-z0-9+/=]{16,}|[A-Za-z0-9-]+:\s*[^\r\n]+|\s*))*"
+)
+_REDACTED_TAG_RE = re.compile(r"\[REDACTED:[a-z_]+:[0-9a-f]{8}\]")
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _CREDENTIAL_RE = re.compile(
     r"\b(?:"
     r"gh[pousr]_[A-Za-z0-9]{20,}"
@@ -92,7 +101,7 @@ _SUSPECTED_ADDRESS_RE = re.compile(
     rf"(?<![A-Za-z0-9])(\d{{2,6}}\s+[A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){{0,2}}\s+{_STREET_SUFFIX}\.?)(?![A-Za-z0-9])"
 )
 _SUSPECTED_SECRET_RE = re.compile(
-    r"""(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret[_-]?key)\b\s*[:=]\s*(?:["']([^"'\s]{12,128})["']|([A-Za-z0-9_./+=~-]{16,128})(?=\s|$|#))"""
+    r"""(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret[_-]?key)\b\s*[:=]\s*(?:["']([^"'\s]{12,128})["']|([A-Za-z0-9_./+=~!-]{16,128})(?=\s|$|#))"""
 )
 _BENIGN_SECRET_VALUES = frozenset({
     "changeme", "change-me", "change_me", "placeholder", "your-api-key",
@@ -132,12 +141,50 @@ def redact_value(value: str, category: str) -> str:
     return f"[REDACTED:{category}:{digest}]"
 
 
+def _is_actionable_suspected_secret(val: str) -> bool:
+    if not val or val.casefold() in _BENIGN_SECRET_VALUES or set(val) <= {"x", "X", "*", "0", ".", "-"}:
+        return False
+    if _CREDENTIAL_RE.search(val):
+        return False
+    if val.startswith(("$", "os.", "env.", "process.", "{", "<")):
+        return False
+    if _REDACTED_TAG_RE.fullmatch(val):
+        return False
+    return True
+
+
+def _scrub_group1(pattern: re.Pattern[str], text: str, category: str) -> str:
+    def _repl(match: re.Match[str]) -> str:
+        val = match.group(1)
+        rel_start = match.start(1) - match.start(0)
+        rel_end = match.end(1) - match.start(0)
+        whole = match.group(0)
+        return whole[:rel_start] + redact_value(val, category) + whole[rel_end:]
+
+    return pattern.sub(_repl, text)
+
+
+def _scrub_suspected_secrets(text: str) -> str:
+    def _repl(match: re.Match[str]) -> str:
+        g_idx = 1 if match.group(1) is not None else 2
+        val = match.group(g_idx) or ""
+        if not _is_actionable_suspected_secret(val):
+            return match.group(0)
+        rel_start = match.start(g_idx) - match.start(0)
+        rel_end = match.end(g_idx) - match.start(0)
+        whole = match.group(0)
+        return whole[:rel_start] + redact_value(val, "suspected_secret") + whole[rel_end:]
+
+    return _SUSPECTED_SECRET_RE.sub(_repl, text)
+
+
 def _scrub_built_in_patterns(text: str, allowed_emails: set[str] | None = None, allowed_domains: set[str] | None = None) -> str:
     """Redact built-in sensitive patterns inside location/ref labels."""
-    out = _PRIVATE_KEY_RE.sub(lambda m: redact_value(m.group(0), "private_key"), text)
-    out = _CREDENTIAL_RE.sub(lambda m: redact_value(m.group(0), "credential"), out)
+    out = _PRIVATE_KEY_BLOCK_RE.sub(lambda m: redact_value(m.group(0), "private_key"), text)
+    out = _PRIVATE_KEY_RE.sub(lambda m: redact_value(m.group(0), "private_key"), out)
     out = _PRIVATE_URL_RE.sub(lambda m: redact_value(m.group(0), "private_url"), out)
     out = _LOCAL_PATH_RE.sub(lambda m: redact_value(m.group(0), "local_path"), out)
+    out = _CREDENTIAL_RE.sub(lambda m: redact_value(m.group(0), "credential"), out)
 
     def _sub_email(match: re.Match[str]) -> str:
         addr = match.group(1)
@@ -146,7 +193,13 @@ def _scrub_built_in_patterns(text: str, allowed_emails: set[str] | None = None, 
             return addr
         return redact_value(addr, "personal_email")
 
-    return _EMAIL_RE.sub(_sub_email, out)
+    out = _EMAIL_RE.sub(_sub_email, out)
+    out = _scrub_group1(_LABELED_PHONE_RE, out, "phone_number")
+    out = _scrub_group1(_SUSPECTED_PHONE_RE, out, "suspected_phone")
+    out = _scrub_group1(_LABELED_ADDRESS_RE, out, "street_address")
+    out = _scrub_group1(_SUSPECTED_ADDRESS_RE, out, "suspected_address")
+    out = _scrub_suspected_secrets(out)
+    return out
 
 
 def _sanitize_label(label: str, config: dict, *, reveal: bool = False) -> str:
@@ -237,9 +290,15 @@ def contains_raw_sensitive(text: str, private_terms: tuple[str, ...] | list[str]
         or _LOCAL_PATH_RE.search(text)
         or _PRIVATE_URL_RE.search(text)
         or _LABELED_PHONE_RE.search(text)
+        or _SUSPECTED_PHONE_RE.search(text)
         or _LABELED_ADDRESS_RE.search(text)
+        or _SUSPECTED_ADDRESS_RE.search(text)
     ):
         return True
+    for match in _SUSPECTED_SECRET_RE.finditer(text):
+        val = match.group(1) or match.group(2) or ""
+        if _is_actionable_suspected_secret(val):
+            return True
     for match in _EMAIL_RE.finditer(text):
         addr = match.group(1)
         if not is_safe_noreply_email(addr) and not is_synthetic_email(addr):
@@ -449,6 +508,34 @@ def check_sensitive_filename(
             evidence="Filename or path contains a credential or token pattern.",
             reveal=reveal,
         ))
+    labeled_fn_phones = set()
+    for match in _LABELED_PHONE_RE.finditer(rel_path):
+        val = match.group(1)
+        labeled_fn_phones.add(val)
+        findings.append(_finding(
+            "confirmed", "phone_number", rel_path, val,
+            surface=surface, exposure=exposure, config=config, commit=commit,
+            evidence="Filename or path contains a labeled phone number.",
+            reveal=reveal,
+        ))
+    for match in _SUSPECTED_PHONE_RE.finditer(rel_path):
+        val = match.group(1)
+        if val not in labeled_fn_phones:
+            findings.append(_finding(
+                "confirmed", "phone_number", rel_path, val,
+                surface=surface, exposure=exposure, config=config, commit=commit,
+                evidence="Filename or path contains a phone-number pattern.",
+                reveal=reveal,
+            ))
+    for match in _SUSPECTED_SECRET_RE.finditer(rel_path):
+        val = match.group(1) or match.group(2) or ""
+        if _is_actionable_suspected_secret(val):
+            findings.append(_finding(
+                "confirmed", "suspected_secret", rel_path, val,
+                surface=surface, exposure=exposure, config=config, commit=commit,
+                evidence="Filename or path contains a secret-like assignment.",
+                reveal=reveal,
+            ))
     return findings
 
 
@@ -594,11 +681,7 @@ def _scan_lines(
 
         for match in _SUSPECTED_SECRET_RE.finditer(line):
             val = match.group(1) or match.group(2) or ""
-            if not val or val.casefold() in _BENIGN_SECRET_VALUES or set(val) <= {"x", "X", "*", "0", ".", "-"}:
-                continue
-            if _CREDENTIAL_RE.search(val):
-                continue
-            if val.startswith(("$", "os.", "env.", "process.", "{", "<")):
+            if not _is_actionable_suspected_secret(val):
                 continue
             suspected.append(_finding(
                 "suspected", "suspected_secret", safe_loc, val,
@@ -634,30 +717,101 @@ def scan_text(
     }
 
 
+def _scrub_private_term_unicode(text: str, term: str) -> str:
+    if not term or not term.strip():
+        return text
+    raw_term = term.strip()
+    folded_term = _folded(raw_term)
+    if not folded_term or folded_term not in _folded(text):
+        return text
+    replacement = redact_value(raw_term, "private_term")
+    out_lines: list[str] = []
+    for line in text.splitlines(keepends=True):
+        if folded_term not in _folded(line):
+            out_lines.append(line)
+            continue
+        ending = ""
+        if line.endswith("\r\n"):
+            body, ending = line[:-2], "\r\n"
+        elif line.endswith(("\n", "\r")):
+            body, ending = line[:-1], line[-1:]
+        else:
+            body = line
+        rebuilt: list[str] = []
+        n = len(body)
+        i = 0
+        while i < n:
+            if unicodedata.combining(body[i]) == 0:
+                matched_end = -1
+                end = i + 1
+                while end <= n:
+                    while end < n and unicodedata.combining(body[end]) != 0:
+                        end += 1
+                    f_sub = _folded(body[i:end])
+                    if f_sub == folded_term:
+                        matched_end = end
+                        break
+                    if len(f_sub) > len(folded_term):
+                        break
+                    end += 1
+                if matched_end != -1:
+                    rebuilt.append(replacement)
+                    i = matched_end
+                    continue
+            rebuilt.append(body[i])
+            i += 1
+        candidate_body = "".join(rebuilt)
+        if folded_term in _folded(candidate_body):
+            tokens = re.split(r"(\s+)", candidate_body)
+            for idx, tok in enumerate(tokens):
+                if tok and not tok.isspace() and folded_term in _folded(tok):
+                    tokens[idx] = replacement
+            candidate_body = "".join(tokens)
+            if folded_term in _folded(candidate_body):
+                candidate_body = replacement
+        out_lines.append(candidate_body + ending)
+    return "".join(out_lines)
+
+
 def scrub_text_for_condenser(text: str, *, config: dict | None = None) -> str:
     """Conservatively replace matched sensitive patterns in local output condensation."""
     cfg = config if config is not None else {}
     allowed_emails = cfg.get("allowed_emails", set())
     allowed_domains = cfg.get("allowed_domains", set())
     out = text
+    out = _PRIVATE_KEY_BLOCK_RE.sub(lambda m: redact_value(m.group(0), "private_key"), out)
+    out = _UNCLOSED_PRIVATE_KEY_RE.sub(lambda m: redact_value(m.group(0), "private_key"), out)
     out = _PRIVATE_KEY_RE.sub(lambda m: redact_value(m.group(0), "private_key"), out)
-    out = _CREDENTIAL_RE.sub(lambda m: redact_value(m.group(0), "credential"), out)
-    out = _LOCAL_PATH_RE.sub(lambda m: redact_value(m.group(0), "local_path"), out)
     out = _PRIVATE_URL_RE.sub(lambda m: redact_value(m.group(0), "private_url"), out)
+    out = _LOCAL_PATH_RE.sub(lambda m: redact_value(m.group(0), "local_path"), out)
+    out = _CREDENTIAL_RE.sub(lambda m: redact_value(m.group(0), "credential"), out)
 
     def _scrub_email(match: re.Match) -> str:
         addr = match.group(1)
         dom = addr.casefold().partition("@")[2]
         if is_safe_noreply_email(addr, allowed_emails) or is_synthetic_email(addr) or dom in allowed_domains:
             return match.group(0)
-        return match.group(0).replace(addr, redact_value(addr, "email"))
+        return match.group(0).replace(addr, redact_value(addr, "personal_email"))
 
     out = _EMAIL_RE.sub(_scrub_email, out)
+    out = _scrub_group1(_LABELED_PHONE_RE, out, "phone_number")
+    out = _scrub_group1(_SUSPECTED_PHONE_RE, out, "suspected_phone")
+    out = _scrub_group1(_LABELED_ADDRESS_RE, out, "street_address")
+    out = _scrub_group1(_SUSPECTED_ADDRESS_RE, out, "suspected_address")
+    out = _scrub_suspected_secrets(out)
     for term in cfg.get("private_terms", ()):
-        if term:
-            pattern = re.compile(re.escape(term), re.IGNORECASE)
-            out = pattern.sub(redact_value(term, "private_term"), out)
+        if isinstance(term, str) and term.strip():
+            out = _scrub_private_term_unicode(out, term)
+    out = _scrub_suspected_secrets(out)
     return out
+
+
+def _scanner_digest() -> str:
+    return hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+
+
+def _cache_entry_key(rel_path: str) -> str:
+    return hashlib.sha256(rel_path.encode("utf-8")).hexdigest()
 
 
 def _config_cache_digest(cfg: dict) -> str:
@@ -673,14 +827,29 @@ def _config_cache_digest(cfg: dict) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _load_privacy_cache(root: Path, p_digest: str, cfg_digest: str) -> tuple[dict[str, dict], bool]:
+def _load_privacy_cache(
+    root: Path, p_digest: str, cfg_digest: str, s_digest: str
+) -> tuple[dict[str, dict], bool]:
     cache_path = _safe_project_path(root, ".star-code/privacy-cache.json")
-    if not cache_path.exists():
-        return {}, False
-    if cache_path.is_symlink() or not cache_path.is_file():
-        return {}, True
     try:
-        raw = json.loads(cache_path.read_bytes().decode("utf-8"))
+        info = cache_path.lstat()
+    except FileNotFoundError:
+        return {}, False
+    except OSError:
+        return {}, True
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        return {}, True
+    if os.name != "nt" and (info.st_mode & 0o077) != 0:
+        return {}, True
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        with os.fdopen(os.open(cache_path, flags), "rb") as stream:
+            finfo = os.fstat(stream.fileno())
+            if not stat.S_ISREG(finfo.st_mode) or finfo.st_nlink != 1:
+                return {}, True
+            if os.name != "nt" and (finfo.st_mode & 0o077) != 0:
+                return {}, True
+            raw = json.loads(stream.read().decode("utf-8"))
     except (OSError, UnicodeError, ValueError):
         return {}, True
     if (
@@ -688,35 +857,67 @@ def _load_privacy_cache(root: Path, p_digest: str, cfg_digest: str) -> tuple[dic
         or raw.get("schema") != 1
         or raw.get("policy_digest") != p_digest
         or raw.get("config_digest") != cfg_digest
+        or raw.get("scanner_digest") != s_digest
         or not isinstance(raw.get("entries"), dict)
     ):
         return {}, True
-    return raw["entries"], False
+    entries = raw["entries"]
+    if not all(isinstance(k, str) and bool(_HEX64_RE.fullmatch(k)) and isinstance(v, dict) for k, v in entries.items()):
+        return {}, True
+    return entries, False
 
 
-def _save_privacy_cache(root: Path, p_digest: str, cfg_digest: str, entries: dict[str, dict]) -> None:
+def _save_privacy_cache(
+    root: Path, p_digest: str, cfg_digest: str, s_digest: str, entries: dict[str, dict]
+) -> None:
     folder = _safe_project_path(root, ".star-code")
     cache_path = _safe_project_path(root, ".star-code/privacy-cache.json")
-    folder.mkdir(mode=0o700, exist_ok=True)
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+    except OSError as exc:
+        raise ValueError(f"Could not create local privacy cache directory: {_os_error_reason(exc)}") from None
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Refusing symlinked .star-code directory.")
     if cache_path.is_symlink():
         raise ValueError("Refusing symlinked privacy cache file.")
     payload = {
         "schema": 1,
         "policy_digest": p_digest,
         "config_digest": cfg_digest,
+        "scanner_digest": s_digest,
         "entries": entries,
     }
     encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = cache_path.with_name(".privacy-cache.json.tmp")
-    if tmp.is_symlink():
-        raise ValueError("Refusing symlinked temporary privacy cache file.")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp_path: Path | None = None
     try:
-        os.write(fd, encoded)
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=folder, prefix=".privacy-cache-", suffix=".tmp", delete=False
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            if os.name != "nt":
+                os.fchmod(tmp_file.fileno(), 0o600)
+            tmp_file.write(encoded)
+            tmp_file.flush()
+        if cache_path.is_symlink():
+            tmp_path.unlink(missing_ok=True)
+            tmp_path = None
+            raise ValueError("Refusing symlinked privacy cache file.")
+        os.replace(tmp_path, cache_path)
+        tmp_path = None
+    except OSError as exc:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            tmp_path = None
+        raise ValueError(f"Could not update local privacy cache: {_os_error_reason(exc)}") from None
     finally:
-        os.close(fd)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, cache_path)
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def scan_files(
@@ -742,8 +943,13 @@ def scan_files(
 
     p_digest = policy_digest(bundle) if incremental else ""
     cfg_digest = _config_cache_digest(cfg) if incremental else ""
-    cache_entries, cache_invalidated = _load_privacy_cache(root, p_digest, cfg_digest) if incremental else ({}, False)
+    s_digest = _scanner_digest() if incremental else ""
+    cache_entries, cache_invalidated = (
+        _load_privacy_cache(root, p_digest, cfg_digest, s_digest) if incremental else ({}, False)
+    )
     new_cache_entries: dict[str, dict] = {}
+    seen_scope_keys: set[str] = set()
+    cached_benign_count = 0
     cache_hits = 0
     cache_misses = 0
 
@@ -768,6 +974,9 @@ def scan_files(
             path = current / filename
             rel = path.relative_to(root).as_posix()
             safe_rel = _sanitize_label(rel, cfg, reveal=reveal)
+            entry_key = _cache_entry_key(rel) if incremental else ""
+            if incremental:
+                seen_scope_keys.add(entry_key)
             if path.is_symlink():
                 skipped.append({"path": safe_rel, "reason": "symlink"})
                 continue
@@ -794,18 +1003,21 @@ def scan_files(
                 continue
             if incremental:
                 file_sha = hashlib.sha256(raw).hexdigest()
-                cached = cache_entries.get(rel)
+                cached = cache_entries.get(entry_key)
                 if (
                     isinstance(cached, dict)
                     and cached.get("clean") is True
                     and cached.get("size") == info.st_size
                     and cached.get("mtime_ns") == info.st_mtime_ns
                     and cached.get("sha256") == file_sha
+                    and isinstance(cached.get("benign_count"), int)
+                    and cached["benign_count"] >= 0
                     and not fn_findings
                 ):
                     cache_hits += 1
+                    cached_benign_count += cached["benign_count"]
                     scanned.append(safe_rel)
-                    new_cache_entries[rel] = cached
+                    new_cache_entries[entry_key] = cached
                     continue
                 cache_misses += 1
             try:
@@ -819,10 +1031,11 @@ def scan_files(
             suspected.extend(s)
             benign.extend(b)
             if incremental and not fn_findings and not c and not s:
-                new_cache_entries[rel] = {
+                new_cache_entries[entry_key] = {
                     "size": info.st_size,
                     "mtime_ns": info.st_mtime_ns,
                     "sha256": file_sha,
+                    "benign_count": len(b),
                     "clean": True,
                 }
 
@@ -832,16 +1045,23 @@ def scan_files(
         "surface": "files",
         "confirmed": confirmed,
         "suspected": suspected,
-        "benign_count": len(benign),
+        "benign_count": len(benign) + cached_benign_count,
         "coverage": {"scanned": scanned, "skipped": skipped, "unavailable": []},
     }
     if incremental:
-        _save_privacy_cache(root, p_digest, cfg_digest, new_cache_entries)
+        if target.resolve() != root.resolve():
+            final_cache_entries = {
+                **{k: v for k, v in cache_entries.items() if k not in seen_scope_keys},
+                **new_cache_entries,
+            }
+        else:
+            final_cache_entries = new_cache_entries
+        _save_privacy_cache(root, p_digest, cfg_digest, s_digest, final_cache_entries)
         result["cache"] = {
             "hits": cache_hits,
             "misses": cache_misses,
             "invalidated": cache_invalidated,
-            "entries": len(new_cache_entries),
+            "entries": len(final_cache_entries),
             "note": "Non-sensitive file hashes only; privacy gate always runs full live checks before publication.",
         }
     return result
