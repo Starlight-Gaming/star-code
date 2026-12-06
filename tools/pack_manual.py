@@ -12,8 +12,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "v0.3"
 FROZEN = {
-    "install-star-code.py": "bceafdc03b7e7503326b13296fa67b0d419fe6e37a0499bab391ee23c71fb227",
-    "star-code-beta.zip": "51754a2d15b382833e2c21f0fc60a252c3564e9599e6234ecef186e32bc4b947",
+    "install-star-code.py": "b0916f237d13aee0f64b4013862fe85135b100964a6036e4c846be0f87a559d0",
+    "star-code-beta.zip": "fcc86ba3e62b45f9763ab5ecc3bf22df591310842f68340faac9e60b276e5cde",
 }
 # Asset suffix, pinned adapter ID, display name, and app-specific activation.
 KITS = (

@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import sqlite3
 import stat
@@ -1038,13 +1039,28 @@ def audit_instructions(scope):
         for link in re.findall(r"\]\(([^)#\s]+)\)", text):
             if "://" in link or link.startswith(("mailto:", "#")):
                 continue
-            try:
-                rel_base = Path(rel).parent
-                rel_target = Path(link) if link.startswith(".") else (rel_base / link)
-                checked_target = safe_path(scope, rel_target.as_posix())
-                if not checked_target.exists():
-                    broken_links.append({"file": rel, "reference": link})
-            except ValueError:
+            if Path(link).anchor or link.startswith(("/", "\\")) or "\\" in link:
+                broken_links.append({"file": rel, "reference": link})
+                continue
+            rel_parent = PurePosixPath(rel).parent.as_posix()
+            joined = f"{rel_parent}/{link}" if rel_parent != "." else link
+            norm_rel = posixpath.normpath(joined)
+            candidates = [norm_rel]
+            if not link.startswith(("./", "../")) and link not in {".", ".."}:
+                norm_root = posixpath.normpath(link)
+                if norm_root not in candidates:
+                    candidates.append(norm_root)
+            resolved_ok = False
+            for cand in candidates:
+                if cand in {"", "."} or cand == ".." or cand.startswith("../"):
+                    continue
+                try:
+                    if safe_path(scope, cand).exists():
+                        resolved_ok = True
+                        break
+                except ValueError:
+                    continue
+            if not resolved_ok:
                 broken_links.append({"file": rel, "reference": link})
     return {
         "mode": "read-only",
@@ -1205,9 +1221,9 @@ def run_privacy_cli(project, scope, args):
             text_inputs.append((item, tpath.read_text(encoding="utf-8")))
         archive_paths = [safe_path(scope, item) for item in (args.archive or [])]
         disclosures = ()
-        if args.destination and safe_path(scope, ".star-code/workflow.sqlite3").exists():
+        if args.destination and safe_path(project, ".star-code/workflow.sqlite3").exists():
             try:
-                snap = _workflow_run(scope, "status")
+                snap = _workflow_run(project, "status")
                 disclosures = tuple(snap.get("privacy", {}).get("disclosures", ()))
             except (OSError, ValueError, sqlite3.Error):
                 disclosures = ()

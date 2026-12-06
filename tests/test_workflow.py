@@ -349,6 +349,136 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual([], summary["remaining_tasks"])
         self.assertEqual("All tasks in the grant are finished.", summary["next"])
 
+    def test_workflow_fails_closed_on_hardlinked_symlinked_or_malformed_privacy_json(self):
+        from shared import privacy
+
+        privacy.init_local_config(self.project)
+        cfg_path = self.project / ".star-code/privacy.json"
+        codename = "TopSecretCodename99"
+        cfg_path.write_text(json.dumps({
+            "format": 1, "private_terms": [codename],
+            "allowed_identities": [], "allowed_emails": [], "allowed_domains": [],
+        }), encoding="utf-8")
+
+        # 1. Hardlinked .star-code/privacy.json fails closed instead of dropping private_terms
+        hardlink_copy = self.project / "shared_link.json"
+        import os
+        os.link(cfg_path, hardlink_copy)
+        before_seq = self.snapshot()["sequence"]
+        with self.assertRaisesRegex(ValueError, "ordinary unshared regular file"):
+            self.event("privacy-incident", category="private_term", scope="src/a.py",
+                       exposure="current", summary=f"Saw {codename}")
+        self.assertEqual(self.snapshot()["sequence"], before_seq)
+        hardlink_copy.unlink()
+
+        # 2. Malformed JSON fails closed
+        cfg_path.write_text("{malformed-json", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.event("privacy-incident", category="private_term", scope="src/a.py",
+                       exposure="current", summary="Redacted summary")
+        self.assertEqual(self.snapshot()["sequence"], before_seq)
+
+        # 3. Symlinked .star-code/privacy.json fails closed
+        cfg_path.unlink()
+        outside = self.project / "other.json"
+        outside.write_text('{"format": 1}\n', encoding="utf-8")
+        cfg_path.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "linked path"):
+            self.event("privacy-incident", category="private_term", scope="src/a.py",
+                       exposure="current", summary="Redacted summary")
+        self.assertEqual(self.snapshot()["sequence"], before_seq)
+
+    def test_grant_rejects_raw_sensitive_instruction_and_incident_assessment_enforces_grant(self):
+        from shared import privacy
+
+        privacy.init_local_config(self.project)
+        priv_term = "ConfidentialClientTerm"
+        (self.project / ".star-code/privacy.json").write_text(json.dumps({
+            "format": 1, "private_terms": [priv_term],
+            "allowed_identities": [], "allowed_emails": [], "allowed_domains": [],
+        }), encoding="utf-8")
+
+        raw_token = "ghp_" + ("T" * 26)
+        raw_secret_assign = "pass" + "word" + " = " + "'MyProdSecret987654!'"
+        raw_phone = "+1-555" + "-234" + "-5678"
+        raw_addr = "742 Evergreen " + "Terrace " + "Street"
+        for bad_instr in (raw_token, raw_secret_assign, raw_phone, raw_addr, priv_term):
+            with self.subTest(bad_instr=bad_instr[:12]):
+                with self.assertRaisesRegex(ValueError, "redacted summaries"):
+                    self.grant(instruction=f"Run with {bad_instr}")
+        with self.assertRaisesRegex(ValueError, "redacted summaries"):
+            self.grant(conditions=[f"Verify {raw_token}"])
+
+        # Zero-grant incident_assessment MUST stay held even during an active privacy incident!
+        digest = self.snapshot()["privacy"]["policy_digest"]
+        self.event("privacy-init", owner="tester", policy_digest=digest)
+        inc = self.event("privacy-incident", category="credential", scope="src/counter.py",
+                         exposure="current", summary="Confirmed [REDACTED:credential:11223344].")
+        self.assertEqual(
+            "held",
+            self.admission(action="read", generation=0, incident_assessment=True, supervised=True),
+        )
+        self.event("privacy-resolve", source="owner", decision="Resolved zero-grant incident.",
+                   remediation="Cleaned.", incident_id=inc["incident_id"], resume=False)
+
+        # Write/test-only grant (lacking 'read') must NOT allow incident_assessment read
+        self.grant(actions=["test"], conditions=["isolated"])
+        inc2 = self.event("privacy-incident", category="credential", scope="src/counter.py",
+                          exposure="current", summary="Confirmed [REDACTED:credential:22334455].")
+        gen2 = self.snapshot()["approval"]["generation"]
+        self.assertEqual(
+            "held",
+            self.admission(action="read", generation=gen2, incident_assessment=True,
+                           supervised=True, satisfied=["isolated"]),
+        )
+        self.event("privacy-resolve", source="owner", decision="Resolved second.",
+                   remediation="Cleaned.", incident_id=inc2["incident_id"], resume=True)
+
+        # Grant with 'read', conditions, and future expiry: check instruction, conditions, expiry, and revoke
+        self.event("grant", target="counter", revision="tree-1", generation=self.snapshot()["approval"]["generation"],
+                   source="owner", decision="Allow read with condition.", tasks=["check"],
+                   roots=["src"], actions=["read", "test"], instruction="rules-v2",
+                   conditions=["sandboxed"], until="2099-01-01T00:00:00Z")
+        self.event("privacy-incident", category="credential", scope="src/counter.py",
+                   exposure="current", summary="Confirmed [REDACTED:credential:33445566].")
+        gen3 = self.snapshot()["approval"]["generation"]
+        # Wrong instruction -> held
+        self.assertEqual(
+            "held",
+            self.admission(action="read", instruction="stale-rules", generation=gen3,
+                           incident_assessment=True, supervised=True, satisfied=["sandboxed"]),
+        )
+        # Unmet condition -> held
+        self.assertEqual(
+            "held",
+            self.admission(action="read", instruction="rules-v2", generation=gen3,
+                           incident_assessment=True, supervised=True, satisfied=[]),
+        )
+        # Valid supervised read-only assessment -> allowed
+        self.assertEqual(
+            "allowed",
+            self.admission(action="read", instruction="rules-v2", generation=gen3,
+                           incident_assessment=True, supervised=True, satisfied=["sandboxed"]),
+        )
+        # Expired grant during incident -> held
+        from datetime import datetime, timezone
+        with patch("shared.authority.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2100, 1, 1, tzinfo=timezone.utc)
+            mock_dt.fromisoformat.side_effect = datetime.fromisoformat
+            self.assertEqual(
+                "held",
+                self.admission(action="read", instruction="rules-v2", generation=gen3,
+                               incident_assessment=True, supervised=True, satisfied=["sandboxed"]),
+            )
+        # Revoked grant during incident -> held
+        self.event("revoke", generation=gen3, source="owner", decision="Revoke all access.")
+        gen4 = self.snapshot()["approval"]["generation"]
+        self.assertEqual(
+            "held",
+            self.admission(action="read", instruction="rules-v2", generation=gen4,
+                           incident_assessment=True, supervised=True, satisfied=["sandboxed"]),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

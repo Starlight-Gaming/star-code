@@ -312,6 +312,8 @@ def load_catalog(catalog: str | Path | None = None) -> tuple[dict, Path | None]:
     """Load and validate the official release catalog (remote HTTPS or explicit local file)."""
     catalog_dir = None
     if catalog is not None:
+        if str(catalog).strip().lower().startswith(("http://", "https://")):
+            raise ReleaseError("Pass a local file path to --catalog, or omit --catalog to use the official HTTPS catalog.")
         cat_path = Path(catalog).absolute()
         _guard(cat_path)
         if not cat_path.is_file():
@@ -625,6 +627,8 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
     data_state = _project_data_state(project)
     compatible = []
     for entry in data["releases"]:
+        if entry.get("channel") == "experimental":
+            continue
         ok, _ = _check_compatibility(entry, inst["adapter"], data_state)
         if ok:
             compatible.append(entry)
@@ -704,7 +708,8 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
     for entry in sorted_entries:
         ok, reasons = _check_compatibility(entry, inst["adapter"], data_state)
         if ok:
-            if latest_v is None:
+            is_exp = entry.get("channel") == "experimental"
+            if latest_v is None and not is_exp:
                 latest_v = entry["version"]
                 latest_disp = _display_version(entry)
             if installed_v == "unknown":
@@ -722,7 +727,7 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
                 "channel": entry.get("channel", "release"),
                 "direction": direction,
                 "is_installed": direction == "current",
-                "is_latest": entry["version"] == latest_v,
+                "is_latest": (not is_exp) and (entry["version"] == latest_v),
                 "changelog": entry.get("changelog", []),
                 "known_limitations": _known_limitations(entry),
             })
@@ -737,7 +742,9 @@ def list_versions(project: Path, *, adapter: str | None = None, catalog: str | P
     options = []
     for item in compatible:
         tags = []
-        if item["is_latest"]:
+        if item["channel"] == "experimental":
+            tags.append("experimental")
+        elif item["is_latest"]:
             tags.append("latest")
         if item["is_installed"]:
             tags.append("installed")
@@ -774,6 +781,8 @@ def _find_target_entry(data: dict, target_version: str | None, adapter: str, dat
     entries = sorted(data["releases"], key=lambda e: parse_version(e["version"]), reverse=True)
     if target_version is None:
         for entry in entries:
+            if entry.get("channel") == "experimental":
+                continue
             ok, _ = _check_compatibility(entry, adapter, data_state)
             if ok:
                 return entry, True, []

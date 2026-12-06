@@ -15,6 +15,7 @@ import stat
 import subprocess
 import unicodedata
 import zipfile
+import zlib
 
 BUNDLE = Path(__file__).resolve().parents[1]
 MAX_SCAN_BYTES = 1024 * 1024
@@ -227,6 +228,14 @@ def is_synthetic_email(email: str) -> bool:
     return domain in _SYNTHETIC_DOMAINS or domain.endswith(_SYNTHETIC_TLDS)
 
 
+def _is_suspected_secret_value(val: str) -> bool:
+    if not val or val.casefold() in _BENIGN_SECRET_VALUES or set(val) <= {"x", "X", "*", "0", ".", "-"}:
+        return False
+    if val.startswith(("$", "os.", "env.", "process.", "{", "<")):
+        return False
+    return True
+
+
 def contains_raw_sensitive(text: str, private_terms: tuple[str, ...] | list[str] = ()) -> bool:
     """Return True if text appears to contain unredacted personal data, credentials, keys, paths, or private terms."""
     if not isinstance(text, str) or not text:
@@ -237,8 +246,12 @@ def contains_raw_sensitive(text: str, private_terms: tuple[str, ...] | list[str]
         or _LOCAL_PATH_RE.search(text)
         or _PRIVATE_URL_RE.search(text)
         or _LABELED_PHONE_RE.search(text)
+        or _SUSPECTED_PHONE_RE.search(text)
         or _LABELED_ADDRESS_RE.search(text)
+        or _SUSPECTED_ADDRESS_RE.search(text)
     ):
+        return True
+    if any(_is_suspected_secret_value(m.group(1) or m.group(2) or "") for m in _SUSPECTED_SECRET_RE.finditer(text)):
         return True
     for match in _EMAIL_RE.finditer(text):
         addr = match.group(1)
@@ -452,6 +465,21 @@ def check_sensitive_filename(
     return findings
 
 
+def _is_license_location(location: str, surface: str) -> bool:
+    """Return True only when scanning an actual license/notice file (never Git refs, messages, config, or comments)."""
+    if surface in {"files", "staged"}:
+        rel_path = location
+    elif surface == "git-history" and location.startswith("git:commit:"):
+        rel_path = location.split(":", 3)[3] if location.count(":") >= 3 else ""
+    elif surface == "archive" and "!" in location and not location.endswith(":comment"):
+        rel_path = location.partition("!")[2]
+    else:
+        return False
+    if not rel_path:
+        return False
+    return PurePosixPath(rel_path.replace("\\", "/")).name.casefold() in _LICENSE_FILENAMES
+
+
 def _scan_lines(
     text: str,
     *,
@@ -469,7 +497,7 @@ def _scan_lines(
     allowed_emails = config.get("allowed_emails", set())
     allowed_domains = config.get("allowed_domains", set())
     private_terms = [(term, _folded(term)) for term in config.get("private_terms", [])]
-    is_license_file = re.split(r"[:!/\\]", location)[-1].casefold() in _LICENSE_FILENAMES
+    is_license_file = _is_license_location(location, surface)
     safe_loc = _sanitize_label(location, config, reveal=reveal)
 
     for lineno, line in enumerate(text.splitlines(), 1):
@@ -594,11 +622,7 @@ def _scan_lines(
 
         for match in _SUSPECTED_SECRET_RE.finditer(line):
             val = match.group(1) or match.group(2) or ""
-            if not val or val.casefold() in _BENIGN_SECRET_VALUES or set(val) <= {"x", "X", "*", "0", ".", "-"}:
-                continue
-            if _CREDENTIAL_RE.search(val):
-                continue
-            if val.startswith(("$", "os.", "env.", "process.", "{", "<")):
+            if not _is_suspected_secret_value(val) or _CREDENTIAL_RE.search(val):
                 continue
             suspected.append(_finding(
                 "suspected", "suspected_secret", safe_loc, val,
@@ -672,8 +696,11 @@ def scan_files(
 
         for filename in sorted(filenames):
             path = current / filename
+            if filename == ".git" and not path.is_symlink():
+                continue
             rel = path.relative_to(root).as_posix()
             safe_rel = _sanitize_label(rel, cfg, reveal=reveal)
+            confirmed.extend(check_sensitive_filename(rel, cfg, surface="files", exposure="current", reveal=reveal))
             if path.is_symlink():
                 skipped.append({"path": safe_rel, "reason": "symlink"})
                 continue
@@ -685,7 +712,6 @@ def scan_files(
             if not stat.S_ISREG(info.st_mode):
                 skipped.append({"path": safe_rel, "reason": "non-regular"})
                 continue
-            confirmed.extend(check_sensitive_filename(rel, cfg, surface="files", exposure="current", reveal=reveal))
             if info.st_size > MAX_SCAN_BYTES:
                 skipped.append({"path": safe_rel, "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
                 continue
@@ -910,7 +936,9 @@ def _check_identity_field(
             reveal=reveal,
         ))
 
-    if is_safe_noreply_email(email, allowed_emails):
+    cleaned_email = email.strip().casefold()
+    local_part, sep, email_domain = cleaned_email.partition("@")
+    if is_safe_noreply_email(email, allowed_emails) or (bool(local_part) and sep == "@" and email_domain in allowed_domains):
         benign.append({
             "category": "git_identity",
             "location": _sanitize_label(location, config, reveal=reveal),
@@ -927,6 +955,14 @@ def _check_identity_field(
     return confirmed, benign
 
 
+def _append_unique_findings(target: list[dict], items: list[dict], seen: set[tuple]) -> None:
+    for item in items:
+        key = (item.get("classification"), item.get("category"), item.get("location"), item.get("redacted"))
+        if key not in seen:
+            seen.add(key)
+            target.append(item)
+
+
 def _scan_commit_diffs(
     root: Path,
     rev_args: list[str],
@@ -935,7 +971,7 @@ def _scan_commit_diffs(
     *,
     reveal: bool,
 ) -> tuple[list[dict], list[dict], list[dict], list[dict], list[dict], int]:
-    """Scan added/renamed filenames and added diff lines across reachable commits."""
+    """Scan added/renamed filenames and added diff lines across reachable commits (including merge commits)."""
     confirmed: list[dict] = []
     suspected: list[dict] = []
     benign: list[dict] = []
@@ -959,7 +995,7 @@ def _scan_commit_diffs(
                 "-c", "core.quotepath=false",
                 "-c", "diff.noprefix=false",
                 "-c", "diff.mnemonicPrefix=false",
-                "diff-tree", "--root", "-r", "-p", "--unified=0", "--no-color", "--no-ext-diff",
+                "diff-tree", "-m", "--root", "-r", "-p", "--unified=0", "--no-color", "--no-ext-diff",
                 "--diff-filter=AMCR", "--format=", sha,
             ],
         )
@@ -977,29 +1013,45 @@ def _scan_commit_diffs(
         commits_scanned += 1
         code_fn, names_out, _ = _run_git(
             root,
-            ["-c", "core.quotepath=false", "diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "-z", "--diff-filter=AMCR", sha],
+            ["-c", "core.quotepath=false", "diff-tree", "-m", "--root", "-r", "--no-commit-id", "--name-only", "-z", "--diff-filter=AMCR", sha],
         )
         seen_paths = set()
+        seen_commit_findings: set[tuple] = set()
         if code_fn == 0:
             for rel in (item for item in names_out.split("\x00") if item):
+                if rel in seen_paths:
+                    continue
                 seen_paths.add(rel)
-                confirmed.extend(check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha))
+                _append_unique_findings(
+                    confirmed,
+                    check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha),
+                    seen_commit_findings,
+                )
         added_lines, bin_skipped = _parse_unified_added_lines(diff_out, cfg, reveal=reveal)
+        seen_bin = set()
         for item in bin_skipped:
-            skipped.append({"path": f"git:{short_sha}:{item['path']}", "reason": item["reason"]})
+            bkey = (item["path"], item["reason"])
+            if bkey not in seen_bin:
+                seen_bin.add(bkey)
+                skipped.append({"path": f"git:{short_sha}:{item['path']}", "reason": item["reason"]})
         for rel, lines in added_lines.items():
             loc = f"git:commit:{short_sha}:{rel}"
             if rel not in seen_paths:
-                confirmed.extend(check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha))
-            joined = "\n".join(lines)
+                seen_paths.add(rel)
+                _append_unique_findings(
+                    confirmed,
+                    check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha),
+                    seen_commit_findings,
+                )
+            joined = "\n".join(dict.fromkeys(lines))
             if len(joined.encode("utf-8", errors="replace")) > MAX_SCAN_BYTES:
                 skipped.append({"path": _sanitize_label(loc, cfg, reveal=reveal), "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
                 continue
             c, s, b = _scan_lines(
                 joined, location=loc, surface="git-history", exposure=exposure, config=cfg, reveal=reveal, commit=sha
             )
-            confirmed.extend(c)
-            suspected.extend(s)
+            _append_unique_findings(confirmed, c, seen_commit_findings)
+            _append_unique_findings(suspected, s, seen_commit_findings)
             benign.extend(b)
     return confirmed, suspected, benign, skipped, unavailable, commits_scanned
 
@@ -1163,7 +1215,18 @@ def scan_git(
                     confirmed.extend(c_t)
                     benign.extend(b_t)
 
-                stripped_msg = _TRAILER_EMAIL_RE.sub("", full_msg)
+                def _strip_trailer_angle_email(match: re.Match[str]) -> str:
+                    t_key, t_name, t_email = match.group(1), match.group(2), match.group(3)
+                    if (
+                        "@" in t_email
+                        and not _LOCAL_PATH_RE.search(t_email)
+                        and not _CREDENTIAL_RE.search(t_email)
+                        and not _PRIVATE_URL_RE.search(t_email)
+                    ):
+                        return f"{t_key}: {t_name}"
+                    return match.group(0)
+
+                stripped_msg = _TRAILER_EMAIL_RE.sub(_strip_trailer_angle_email, full_msg)
                 c_m, s_m, b_m = _scan_lines(
                     stripped_msg, location=f"{loc}:message", surface="git",
                     exposure=exposure, config=cfg, reveal=reveal, commit=sha
@@ -1261,8 +1324,15 @@ def scan_archive(
                 if info.is_dir():
                     continue
                 # Stream bounded bytes rather than trusting spoofable ZIP header file_size.
-                with zf.open(info, "r") as member_stream:
-                    raw = member_stream.read(MAX_SCAN_BYTES + 1)
+                try:
+                    with zf.open(info, "r") as member_stream:
+                        raw = member_stream.read(MAX_SCAN_BYTES + 1)
+                except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error):
+                    unavailable.append({
+                        "surface": f"archive:{_sanitize_label(path.name, cfg, reveal=reveal)}:{_sanitize_label(info.filename, cfg, reveal=reveal)}",
+                        "reason": "encrypted-or-unreadable-archive-member",
+                    })
+                    continue
                 total_uncompressed += len(raw)
                 if total_uncompressed > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
                     unavailable.append({
@@ -1287,8 +1357,8 @@ def scan_archive(
                 confirmed.extend(c)
                 suspected.extend(s)
                 benign.extend(b)
-    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
-        reason = _os_error_reason(exc) if isinstance(exc, OSError) else str(exc)
+    except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error) as exc:
+        reason = _os_error_reason(exc) if isinstance(exc, OSError) else "corrupt-or-unreadable-archive"
         unavailable.append({"surface": "archive", "reason": f"Could not inspect archive {safe_archive_name}: {reason}"})
 
     return {

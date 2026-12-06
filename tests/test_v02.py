@@ -646,6 +646,75 @@ class VersionManagementTests(unittest.TestCase):
             self.assertNotIn("Ask only missing core choices", rule)
             self.assertTrue((project / ".claude/commands/star-start.md").is_file())
 
+    def test_experimental_channel_excluded_from_default_update_upgrade_and_latest_and_url_catalog_rejected(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+            project = Path(tmp)
+            self._install_old_adapter(project, "manual")
+
+            zip_exp = _build_synthetic_release_zip("0.4.0-experimental.1")
+            (self.cat_dir / "star-code-0.4.0-exp.zip").write_bytes(zip_exp)
+            exp_entry = {
+                "version": "0.4.0-experimental.1",
+                "display_version": "v0.4-experimental",
+                "tag": "v0.4-experimental",
+                "date": "2026-12-06",
+                "channel": "experimental",
+                "url": "star-code-0.4.0-exp.zip",
+                "sha256": releases._digest(zip_exp),
+                "bytes": len(zip_exp),
+                "min_python": "3.9",
+                "schema_version": 1,
+                "adapters": ["antigravity", "chatgpt", "claude", "manual", "opencode"],
+                "changelog": ["Experimental preview build."],
+                "known_limitations": ["Experimental channel."],
+            }
+            exp_cat_path = self.cat_dir / "with-experimental.json"
+            exp_cat_path.write_text(json.dumps({
+                "format": 1,
+                "latest": "0.2.0",
+                "releases": [exp_entry, *self.catalog_data["releases"]],
+            }), encoding="utf-8")
+
+            # 1. Default check_update and change_version(target_version=None) skip channel == "experimental"
+            upd = releases.check_update(project, catalog=exp_cat_path)
+            self.assertEqual(upd["status"], "update-available")
+            self.assertEqual(upd["latest_version"], "0.2.0")
+
+            prev = releases.change_version(project, None, catalog=exp_cat_path, approve=False)
+            self.assertEqual(prev["status"], "approval-required")
+            self.assertEqual(prev["target_version"], "0.2.0")
+
+            # Upgrade to 0.2.0 and confirm check_update reports up-to-date despite 0.4.0-experimental.1
+            up = releases.change_version(project, None, catalog=exp_cat_path, approve=True, preview_token=prev["preview_token"])
+            self.assertEqual(up["status"], "upgraded")
+            upd_after = releases.check_update(project, catalog=exp_cat_path)
+            self.assertEqual(upd_after["status"], "up-to-date")
+            self.assertEqual(upd_after["latest_version"], "0.2.0")
+
+            # 2. list_versions keeps latest_version on non-experimental and labels experimental option '(experimental)'
+            vers = releases.list_versions(project, catalog=exp_cat_path)
+            self.assertEqual(vers["latest_version"], "0.2.0")
+            by_ver = {item["version"]: item for item in vers["compatible"]}
+            self.assertFalse(by_ver["0.4.0-experimental.1"]["is_latest"])
+            self.assertTrue(by_ver["0.2.0"]["is_latest"])
+            opts = vers["questions"][0]["options"]
+            self.assertEqual(opts[0], "v0.4-experimental (experimental)")
+            self.assertIn("0.2.0 (latest, installed)", opts)
+
+            # Explicit opt-in selection of experimental version still works
+            exp_prev = releases.change_version(project, "0.4.0-experimental.1", catalog=exp_cat_path, approve=False)
+            self.assertEqual(exp_prev["status"], "approval-required")
+            self.assertEqual(exp_prev["target_version"], "0.4.0-experimental.1")
+
+            # 3. Passing an HTTP(S) URL to --catalog raises a clean path-free ReleaseError
+            url_arg = "https://example.org/releases.json"
+            with self.assertRaisesRegex(releases.ReleaseError, "Pass a local file path to --catalog"):
+                releases.load_catalog(url_arg)
+            cli_url = _cli(project, "update", "--catalog", url_arg, "--json")
+            self.assertEqual(cli_url.returncode, 1)
+            self.assertNotIn(str(project), cli_url.stdout + cli_url.stderr)
+            self.assertIn("Pass a local file path to --catalog", json.loads(cli_url.stdout)["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

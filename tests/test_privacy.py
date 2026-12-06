@@ -393,6 +393,198 @@ class PrivacyScannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "JSON list"):
             privacy.load_private_config(self.project)
 
+    def test_merge_commit_conflict_secret_and_deleted_sensitive_file_caught_in_history(self):
+        _init_clean_repo(self.project)
+        (self.project / "shared.txt").write_text("base\n", encoding="utf-8")
+        _git(self.project, "add", "shared.txt")
+        _git(self.project, "commit", "-m", "Base commit")
+        base_branch = _git(self.project, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+        _git(self.project, "checkout", "-b", "side-branch")
+        (self.project / "shared.txt").write_text("side-change\n", encoding="utf-8")
+        _git(self.project, "add", "shared.txt")
+        _git(self.project, "commit", "-m", "Side commit")
+
+        _git(self.project, "checkout", base_branch)
+        (self.project / "shared.txt").write_text("main-change\n", encoding="utf-8")
+        _git(self.project, "add", "shared.txt")
+        _git(self.project, "commit", "-m", "Main commit")
+
+        # Merge conflict resolved by introducing a credential + .env in the 2-parent merge commit
+        merge_proc = subprocess.run(
+            ["git", "merge", "side-branch"],
+            cwd=self.project,
+            env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"},
+            capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(merge_proc.returncode, 0)
+        merge_token = "ghp_" + ("M" * 26)
+        (self.project / "shared.txt").write_text(f"resolved = '{merge_token}'\n", encoding="utf-8")
+        (self.project / ".env").write_text("MERGE_SECRET=1\n", encoding="utf-8")
+        _git(self.project, "add", "shared.txt", ".env")
+        _git(self.project, "commit", "-m", "Resolve merge conflict")
+
+        # Next commit deletes .env and cleans shared.txt so HEAD working tree is clean
+        (self.project / ".env").unlink()
+        (self.project / "shared.txt").write_text("clean-resolved\n", encoding="utf-8")
+        _git(self.project, "add", "-A")
+        _git(self.project, "commit", "-m", "Clean up after merge")
+
+        proc = _cli(self.project, "privacy", "gate", "--json")
+        self.assertEqual(proc.returncode, 3)
+        self.assertNotIn(merge_token, proc.stdout)
+        rep = json.loads(proc.stdout)
+        self.assertEqual(rep["decision"], "blocked-incident")
+        hist_cats = [f["category"] for f in rep["confirmed"] if f["surface"] == "git-history"]
+        self.assertEqual(hist_cats.count("credential"), 1)
+        self.assertEqual(hist_cats.count("sensitive_file"), 1)
+
+    def test_encrypted_and_corrupt_archive_members_sanitize_labels_and_continue_scanning(self):
+        privacy.init_local_config(self.project)
+        secret_handle = "UltraSecretHandle42"
+        (self.project / ".star-code/privacy.json").write_text(json.dumps({
+            "format": 1, "private_terms": [secret_handle],
+            "allowed_identities": [], "allowed_emails": [], "allowed_domains": [],
+        }), encoding="utf-8")
+        member_email = _synth_email("person", "privatebox", "org")
+        second_token = "ghp_" + ("Z" * 26)
+        enc_member_name = f"docs/{secret_handle}_{member_email}.txt"
+
+        bundle = self.project / f"{secret_handle}_bundle.zip"
+        with ZipFile(bundle, "w") as zf:
+            zf.writestr(enc_member_name, "member one body\n")
+            zf.writestr("plain_second.txt", f"TOKEN={second_token}\n")
+
+        # Patch general-purpose flag bit 0x1 (encrypted) on the first local + central directory header
+        raw = bytearray(bundle.read_bytes())
+        self.assertEqual(raw[:4], b"PK\x03\x04")
+        raw[6] |= 0x01
+        cd_pos = raw.find(b"PK\x01\x02")
+        self.assertGreater(cd_pos, 0)
+        raw[cd_pos + 8] |= 0x01
+        bundle.write_bytes(bytes(raw))
+
+        rep = privacy.scan_archive(bundle, config=privacy.load_private_config(self.project), reveal=False)
+        dumped = json.dumps(rep)
+        for raw_secret in (secret_handle, member_email, second_token):
+            self.assertNotIn(raw_secret, dumped)
+        self.assertEqual(len(rep["coverage"]["unavailable"]), 1)
+        unav = rep["coverage"]["unavailable"][0]
+        self.assertEqual(unav["reason"], "encrypted-or-unreadable-archive-member")
+        self.assertTrue(unav["surface"].startswith("archive:[REDACTED:private_term:"))
+        # Remaining plaintext member MUST still be scanned and its credential caught!
+        self.assertIn("plain_second.txt", " ".join(rep["coverage"]["scanned"]))
+        cats = {item["category"] for item in rep["confirmed"]}
+        self.assertIn("credential", cats)
+        self.assertIn("private_filename", cats)
+        self.assertIn("personal_email", cats)
+
+        # Corrupt outer archive with private term + email in filename never leaks raw filename or str(exc)
+        bad_zip = self.project / f"{secret_handle}_{member_email}.zip"
+        bad_zip.write_bytes(b"not-a-valid-zip-header")
+        bad_rep = privacy.scan_archive(bad_zip, config=privacy.load_private_config(self.project), reveal=False)
+        bad_dump = json.dumps(bad_rep)
+        self.assertNotIn(secret_handle, bad_dump)
+        self.assertNotIn(member_email, bad_dump)
+        self.assertNotIn(str(self.project), bad_dump)
+        self.assertEqual(len(bad_rep["coverage"]["unavailable"]), 1)
+        self.assertIn("corrupt-or-unreadable-archive", bad_rep["coverage"]["unavailable"][0]["reason"])
+
+    def test_symlinked_sensitive_filename_caught_without_following_target(self):
+        with tempfile.TemporaryDirectory(prefix="outside-", dir=ROOT / "tests") as outside_tmp:
+            outside_file = Path(outside_tmp) / "outside_target.txt"
+            outside_token = "ghp_" + ("Q" * 26)
+            outside_file.write_text(f"OUTSIDE={outside_token}\n", encoding="utf-8")
+            (self.project / ".env").symlink_to(outside_file)
+            (self.project / "id_rsa").symlink_to(outside_file)
+            (self.project / "clean.py").write_text("x = 1\n", encoding="utf-8")
+
+            rep = privacy.scan_files(self.project)
+            cats = [(f["category"], f["location"]) for f in rep["confirmed"]]
+            self.assertIn(("sensitive_file", ".env"), cats)
+            self.assertIn(("sensitive_file", "id_rsa"), cats)
+            # Symlink target contents must NEVER be read
+            self.assertNotIn("credential", {f["category"] for f in rep["confirmed"]})
+            skipped_paths = {(s["path"], s["reason"]) for s in rep["coverage"]["skipped"]}
+            self.assertIn((".env", "symlink"), skipped_paths)
+            self.assertIn(("id_rsa", "symlink"), skipped_paths)
+
+    def test_trailer_non_email_leaks_license_branch_name_and_allowed_domains_git_email(self):
+        _init_clean_repo(self.project)
+        (self.project / "mod.py").write_text("v = 1\n", encoding="utf-8")
+        _git(self.project, "add", "mod.py")
+        trailer_path = _synth_home_path("synthreporter")
+        _git(
+            self.project, "commit", "-m",
+            f"Fix issue\n\nReported-by: Tester at {trailer_path} <noreply@local>",
+        )
+        ref_email = _synth_email("leakperson", "privatebox", "org")
+        _git(self.project, "branch", f"{ref_email}/license")
+
+        proc = _cli(self.project, "privacy", "gate", "--json")
+        self.assertEqual(proc.returncode, 3)
+        self.assertNotIn(trailer_path, proc.stdout)
+        self.assertNotIn(ref_email, proc.stdout)
+        rep = json.loads(proc.stdout)
+        self.assertEqual(rep["decision"], "blocked-incident")
+        cats = {f["category"] for f in rep["confirmed"]}
+        self.assertIn("local_path", cats)
+        self.assertIn("personal_email", cats)
+
+        # Separate clean repo testing allowed_domains on Git author/committer emails
+        corp_repo = self.project / "corp_sub"
+        corp_repo.mkdir()
+        _init_clean_repo(corp_repo)
+        corp_domain = "allowed-corp" + ".org"
+        corp_email = "dev" + "@" + corp_domain
+        privacy.init_local_config(corp_repo)
+        (corp_repo / ".star-code/privacy.json").write_text(json.dumps({
+            "format": 1, "private_terms": [], "allowed_identities": [],
+            "allowed_emails": [], "allowed_domains": [corp_domain],
+        }), encoding="utf-8")
+        _git(corp_repo, "config", "user.email", corp_email)
+        (corp_repo / "ok.py").write_text("ok = True\n", encoding="utf-8")
+        _git(corp_repo, "add", "ok.py")
+        _git(
+            corp_repo, "commit", "-m", "Allowed domain commit",
+            env_extra={
+                "GIT_AUTHOR_NAME": "Corp Dev",
+                "GIT_AUTHOR_EMAIL": corp_email,
+                "GIT_COMMITTER_NAME": "Corp Dev",
+                "GIT_COMMITTER_EMAIL": corp_email,
+            },
+        )
+        corp_proc = _cli(corp_repo, "privacy", "gate", "--json")
+        self.assertEqual(corp_proc.returncode, 0, corp_proc.stdout + corp_proc.stderr)
+        corp_rep = json.loads(corp_proc.stdout)
+        self.assertEqual(corp_rep["decision"], "allowed")
+        self.assertEqual(corp_rep["confirmed"], [])
+        self.assertGreaterEqual(corp_rep["summary"]["benign"], 3)
+
+    def test_scoped_privacy_gate_honors_project_root_disclosures(self):
+        sub = self.project / "sub"
+        sub.mkdir()
+        press_email = _synth_email("press", "orgmail", "org")
+        (sub / "contact.md").write_text(f"Contact: {press_email}\n", encoding="utf-8")
+
+        initial = json.loads(_cli(self.project, "--scope", "sub", "privacy", "gate", "--no-git", "--destination", "press", "--json").stdout)
+        self.assertEqual(initial["decision"], "blocked-incident")
+        tag = initial["confirmed"][0]["redacted"]
+
+        self.assertEqual(_cli(self.project, "workflow", "init", "--run-id", "d1", "--target", "app", "--revision", "r1", "--source-owner", "lead").returncode, 0)
+        self.assertEqual(_cli(
+            self.project, "workflow", "privacy-disclosure",
+            "--decision", "Approve press contact on press page.",
+            "--destination", "press", "--category", "personal_email",
+            "--redacted", tag, "--location", "sub/contact.md",
+        ).returncode, 0)
+
+        root_gate = _cli(self.project, "privacy", "gate", "--no-git", "--destination", "press", "--json")
+        scoped_gate = _cli(self.project, "--scope", "sub", "privacy", "gate", "--no-git", "--destination", "press", "--json")
+        self.assertEqual(root_gate.returncode, 0, root_gate.stderr)
+        self.assertEqual(scoped_gate.returncode, 0, scoped_gate.stderr)
+        self.assertEqual(json.loads(scoped_gate.stdout)["decision"], "allowed")
+
 
 class ThreeFoundationParityTests(unittest.TestCase):
     def test_canonical_single_source_and_first_load_order_across_all_adapters_and_modes(self):
@@ -763,6 +955,8 @@ class DefaultMapsAndTransparencyAuditTests(unittest.TestCase):
             "starcode.py", "install.py", "pack.py", "shared/privacy.py",
             "shared/workflow.py", "shared/authority.py", "shared/evidence.py",
             "shared/releases.py", "shared/commands.json", "adapters/common.py",
+            "tools/stage_testing_site.py", "tools/test_stage_testing_site.py",
+            ".github/workflows/pages.yml",
         ):
             self.assertIn(rel, code_map)
             self.assertTrue((ROOT / rel).is_file())

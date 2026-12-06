@@ -6,7 +6,7 @@ Quick orientation for callers, integrators, and host environments using Star Cod
 
 - **Stable Core:** Portable CLI commands, adapter render contracts, installer lifecycle, local privacy scanner, workflow journal `FORMAT = 1` events, and release verification APIs.
 - **Experimental / Lab:** Optional `--maps` preference persistence and `--require-recheck` opt-in workflow sign-off gate.
-- **Internal-Only:** Private helper functions prefixed with `_` across `shared/`, `adapters/`, `install.py`, and `starcode.py`; not intended for external callers.
+- **Internal-Only:** Private helper functions prefixed with `_` (and module-internal helpers not listed in Sections 1–4 below) across `shared/`, `adapters/`, `install.py`, and `starcode.py`; not intended for external callers.
 
 ---
 

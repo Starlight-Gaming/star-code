@@ -18,13 +18,13 @@ import pack
 
 
 BUNDLE = "docs/star-code-beta.zip"
-BUNDLE_SHA256 = "51754a2d15b382833e2c21f0fc60a252c3564e9599e6234ecef186e32bc4b947"
+BUNDLE_SHA256 = "fcc86ba3e62b45f9763ab5ecc3bf22df591310842f68340faac9e60b276e5cde"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
 SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
-READER_SHA256 = "f5ae895d2bf21889b7eb99debfaeb397579fb53f95926a837870867ccfe7a266"
+READER_SHA256 = "1bbfededbb105ad177e241ba682eae61c0e2c0c55ceca71c0a35a1dcb1888aab"
 EXAMPLES_SCRIPT = "docs/examples.js"
 EXAMPLES_SHA256 = "23cde8e25d6c1b119efa5445f2005e35748d00a027cd4fde82433fce66929cad"
 INSTALL_SCRIPT = "docs/install.js"
@@ -34,9 +34,9 @@ INSTALL_PROMPT = "docs/install-prompt.txt"
 RELEASES_CATALOG = "docs/releases.json"
 INSTALL_SHA256 = {
     INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
-    INSTALL_HELPER: "bceafdc03b7e7503326b13296fa67b0d419fe6e37a0499bab391ee23c71fb227",
-    INSTALL_RECIPE: "683f91f4490c916acf4e3535ff66ef84bff9e5998e38d403da316e4787521e84",
-    RELEASES_CATALOG: "5ee8eac3bb541717ee1b868ae9ef31714fc78825070895164616f8d831bd32d7",
+    INSTALL_HELPER: "b0916f237d13aee0f64b4013862fe85135b100964a6036e4c846be0f87a559d0",
+    INSTALL_RECIPE: "5e6816d935188897391db44dec28637c604711a26a5b83d4a5245d325578f11c",
+    RELEASES_CATALOG: "360f4304686c79894fe3ad3acf4fdb0a0159c8f4bfea2bd7b31745311bddc009",
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/"
 PROMPT_TEXT = f"Install Star Code in this project using the official setup at {SITE_ROOT}install.txt"
@@ -212,6 +212,8 @@ def check_tree(root, expected):
         current = Path(folder)
         if current == root and ".git" in children:
             children.remove(".git")
+        if current == root and ".git" in files and not (current / ".git").is_symlink():
+            files = [f for f in files if f != ".git"]
         for child in children:
             path = current / child
             if path.is_symlink() or path.relative_to(root).as_posix() not in directories:

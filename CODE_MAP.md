@@ -10,7 +10,7 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 2. **Shared Runtime (`shared/`):** Single command/foundation registry (`commands.json`), local privacy scanner (`privacy.py`), transactional workflow journal (`workflow.py`, `authority.py`, `evidence.py`), JSON schemas, and official release manager (`releases.py`).
 3. **Portable CLI & Installer (`starcode.py`, `install.py`, `pack.py`):** Project-scoped CLI facade, atomic receipt-backed project installer/upgrader/uninstaller, and deterministic release ZIP builder/verifier.
 4. **Host Adapters (`adapters/`):** Pure read-only renderers projecting the canonical bundle onto Google Antigravity, Claude (local + desktop upload), ChatGPT/Codex, OpenCode, and Manual Markdown import.
-5. **Public Site & Release Tools (`docs/`, `tools/`):** Static GitHub Pages site (`index.html`, `code.html`), SHA-256-verified in-browser ZIP source reader (`code.js`), release catalog (`releases.json`), setup helper (`install-star-code.py`), strict public auditor (`tools/check_public.py`), and offline kit packager (`tools/pack_manual.py`).
+5. **Public Site & Release Tools (`docs/`, `tools/`, `.github/workflows/`):** Static GitHub Pages site (`index.html`, `code.html`), SHA-256-verified in-browser ZIP source reader (`code.js`), release catalog (`releases.json`), setup helper (`install-star-code.py`), strict public auditor (`tools/check_public.py`), three-channel GitHub Pages stager (`tools/stage_testing_site.py`, `tools/test_stage_testing_site.py`, `.github/workflows/pages.yml`), and offline kit packager (`tools/pack_manual.py`).
 6. **Verification Suite (`tests/`):** Isolated disposable unit, adapter, workflow, privacy, upgrade/rollback, surface-gate, and deterministic benchmark tests using synthetic data only.
 
 ---
@@ -62,7 +62,7 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
   3. `skills/plain-english/` (`SKILL.md`, `references/responses.md`)
 - **Specialists (loaded on demand):** `cross-code`, `code-design`, `code-structure`, `clean-code`, `code-tester`, `code-requests`, `code-hygiene`, `code-compression`.
 
-### Public Site & Release Tools (`docs/`, `tools/`)
+### Public Site & Release Tools (`docs/`, `tools/`, `.github/workflows/`)
 
 | File | Responsibility |
 | --- | --- |
@@ -73,6 +73,9 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 | `docs/releases.json` | Official SHA-256-pinned release catalog (`v0.3`, `v0.2.1`, `v0.2`, `0.1.0-beta.3`, `0.1.0-beta.2`) |
 | `tools/check_public.py` | Strict public checkout, archive, CSP/HTML allowlist, digest parity, and privacy auditor (map drift audited in `tests/test_privacy.py`) |
 | `tools/pack_manual.py` | Reproducible offline kit builder for Antigravity, Claude Code, Codex, and OpenCode |
+| `tools/stage_testing_site.py` | Three-channel GitHub Pages staging and verification (`Stable`, `Testing`, `Experimental`) with channel-isolated SHA-256 pins and CSP/HTML checks |
+| `tools/test_stage_testing_site.py` | Offline unit and loopback HTTP installer verification suite for three-channel GitHub Pages staging |
+| `.github/workflows/pages.yml` | GitHub Actions workflow auditing and deploying `main` (Stable), `Testing`, and `Experimental` site channels to GitHub Pages |
 
 ---
 
@@ -80,7 +83,7 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 
 - **Local files read/written inside a target project:**
   - `.star-code/profile.sqlite3` (only created/updated when the owner runs `start --save`).
-  - `.star-code/workflow.sqlite3` (only created/updated via `workflow init` / `apply`; rejects raw emails, credentials, private keys, private URLs, and local home paths in privacy incident records).
+  - `.star-code/workflow.sqlite3` (only created/updated via `workflow init` / `apply`; fails closed if `.star-code/privacy.json` is linked, shared, or malformed, and rejects raw emails, credentials, suspected secrets, private keys, private URLs, phones, addresses, local user paths, and configured private terms across authority, privacy, grant, and map-config events).
   - `.star-code/privacy.json` (optional user-local config created only by `privacy init-config` with mode `0600`; never shipped in bundles or adapters; protected during upgrades/rollbacks).
   - `.star-code-install-<adapter>.json` (signed installation receipt managed by `install.py` and `shared/releases.py`).
 - **Outbound network access:**
@@ -101,5 +104,6 @@ Star Code has zero third-party runtime dependencies (Python 3.9+ standard librar
 | Surface consistency, MIT license, startup budgets & doc commands | `python3 -B -m unittest tests/test_surface_gate.py -v` |
 | Full offline unit suite | `python3 -B -m unittest discover -s tests -v` |
 | Deterministic benchmark scenarios | `python3 -B tests/synthetic_bench.py --mode deterministic` |
+| Three-channel GitHub Pages staging & loopback installer checks | `python3 -B -m unittest tools/test_stage_testing_site.py -v` |
 | Reproducible bundle & public site/privacy audit | `python3 -B pack.py verify --strict-repro docs/star-code-beta.zip && python3 -B tools/check_public.py .` |
 | Self-scan of Star Code's own repo, history & release ZIP | `python3 -B starcode.py --project . privacy gate --archive docs/star-code-beta.zip --json` |
