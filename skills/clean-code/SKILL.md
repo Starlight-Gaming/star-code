@@ -2,7 +2,7 @@
 name: clean-code
 description: Improve implementation clarity and remove genuine duplication within an approved design while preserving caller-visible behavior. Use for scoped refactoring, local API clarity, comment stewardship and documentation accuracy.
 metadata:
-  version: "0.4.0-experimental.1"
+  version: "0.4"
   maturity: "beta"
 ---
 

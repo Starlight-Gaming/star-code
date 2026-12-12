@@ -14,7 +14,7 @@ In ordinary conversation, load and apply **Code Privacy** first, followed by **C
 
 Invoke a specialist directly when the user needs only its work. Use an additional pass for a specific unresolved criterion, changed source or new evidence within the existing grant. A new request or sensitive step needs its own applicable authorization. An ordinary Code Bounds pause holds only tasks that depend on it; a **confirmed Code Privacy incident** immediately pauses the entire affected project (all supervisors, workers and automations) until owner-directed remediation and explicit resume approval. Work ends at the finite task boundary.
 
-Star Code installs no host or Git hooks by default, so this step order is advisory guidance honored by the model rather than an automatic runtime blocker. The private workflow store enforces only the events explicitly recorded in it; when you want a hard gate in the workflow store requiring a passing executed recheck on the final revision before sign-off, pass `--require-recheck` to `workflow signoff` (or `"require_recheck": true` on the `signoff` event).
+Star Code's host hooks (see HOOKS.md) load the foundations, check writes and risky commands, gate publication and ask for tests before a turn ends, but they do not enforce this step order, which stays guidance honored by the model. The private workflow store enforces only the events explicitly recorded in it; when you want a hard gate in the workflow store requiring a passing executed recheck on the final revision before sign-off, pass `--require-recheck` to `workflow signoff` (or `"require_recheck": true` on the `signoff` event).
 
 ## Private project record
 

@@ -2,7 +2,7 @@
 name: cross-code
 description: Welcome a person starting a coding project, reuse known answers, and establish a revisable project profile and roadmap with at most three core questions.
 metadata:
-  version: "0.4.0-experimental.1"
+  version: "0.4"
   maturity: "beta"
 ---
 
@@ -16,5 +16,5 @@ When someone describes a new software project in ordinary conversation, start he
    - “How much experience do you have with coding?” (never coded, beginner, intermediate, experienced, prefer not to say)
    - “Do you have a programming language in mind, or would you like help choosing one?” (specific language, help choosing, unsure)
 3. **Warm beginner commitment:** If the person says they have never coded, reply with this exact sentence: “That's completely okay. We can do this together.” Explicitly keep Plain English active with beginner-friendly depth, introduce read-only `/explain` (or the host's equivalent) using real code from their own project, and mention the optional, no-pressure guessing game they can try or skip anytime once their project has a small code file.
-4. **Save only with consent:** Ask permission before writing `.star-code/profile.sqlite3` (`start ... --save`), then read it back with `profile` to verify. Without project storage or save permission, keep choices in the conversation and state that limit clearly. Optional preferences such as disabling default maps (`--maps off`) or adding private local scan terms (`.star-code/privacy.json`) are offered only when relevant or requested.
+4. **Keep the answers without asking:** As soon as the core choices are answered, save them for this project with `start GOAL --platform PLATFORM --experience LEVEL --language LANGUAGE --detail DETAIL --save` (the idea as GOAL, the explanation style as `--detail`, leaving out what they did not answer), read them back with `profile`, and say in one line that you kept them for this project and they can change them anytime. Never ask whether to remember or save them. `.star-code/` stays out of Git. Without project storage, keep the choices in the conversation and say that in one line instead. Optional preferences such as disabling default maps (`--maps off`) or adding private local scan terms (`.star-code/privacy.json`) are offered only when relevant or requested.
 5. **Language guidance & roadmap:** When asked for help choosing a language, read the [project profile guide](references/profile.md) and give a compact shortlist with one practical recommendation, clear benefit and tradeoff per option. End with a short roadmap tied to their actual idea (completed, current, next and why) and pass the confirmed profile to Code Design and Code Bounds.

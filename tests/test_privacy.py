@@ -23,6 +23,8 @@ import install
 import pack
 import starcode
 from shared import authority, privacy, releases, workflow
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -586,6 +588,105 @@ class PrivacyScannerTests(unittest.TestCase):
         self.assertEqual(json.loads(scoped_gate.stdout)["decision"], "allowed")
 
 
+class FalseAlarmsFromABigProjectTests(unittest.TestCase):
+    """Field data from a read-only audit of a large game project: the gate held every push on four things that were
+    not leaks. Each test keeps the real leak next to the false alarm, so the fix can't hide one."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="priv-", dir=ROOT / "tests")
+        self.addCleanup(self._tmp.cleanup)
+        self.project = Path(self._tmp.name)
+        _init_clean_repo(self.project)
+
+    def gate(self, **kwargs):
+        return privacy.gate_publication(self.project, **kwargs)
+
+    def commit(self, message="work", **env):
+        _git(self.project, "add", "-A")
+        _git(self.project, "commit", "-q", "-m", message, env_extra=env or None)
+
+    def test_files_git_ignores_are_not_checked_but_tracked_ones_are(self):
+        (self.project / ".gitignore").write_text("build/\n*.log\n", encoding="utf-8")
+        (self.project / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.commit()
+        (self.project / "build").mkdir()
+        for index in range(5):
+            (self.project / "build" / f"obj{index}.d").write_text(_synth_home_path() + "\n", encoding="utf-8")
+        (self.project / "run.log").write_text(_synth_home_path() + "\n", encoding="utf-8")
+        report = self.gate()
+        self.assertEqual(report["decision"], "allowed", report["confirmed"])
+        skipped = [item for item in report["coverage"]["skipped"] if item["path"] == "git-ignored"]
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("2 files and folders that Git ignores", skipped[0]["reason"])
+        # A plain scan still reads them, and a tracked file with the same text is still caught.
+        self.assertTrue(privacy.scan_files(self.project)["confirmed"])
+        (self.project / "notes.txt").write_text(_synth_home_path() + "\n", encoding="utf-8")
+        self.assertEqual(self.gate()["decision"], "blocked-incident")
+        # So is a file Git tracks even though .gitignore now matches it.
+        (self.project / "notes.txt").unlink()
+        (self.project / "build" / "kept.txt").write_text(_synth_home_path() + "\n", encoding="utf-8")
+        _git(self.project, "add", "-f", "build/kept.txt")
+        self.assertEqual(self.gate()["decision"], "blocked-incident")
+
+    def test_images_at_a_screen_scale_are_not_email_addresses(self):
+        assets = self.project / "Assets.xcassets" / "AppIcon.appiconset"
+        assets.mkdir(parents=True)
+        names = [stem + "@" + scale for stem, scale in (("icon", "2x.png"), ("AppIcon-60", "3x.png"), ("logo", "1.5x~ipad.jpg"),
+                                                          ("badge", "2x-dark.webp"), ("icon", "3x.pdf"))]
+        for name in names:
+            (assets / name).write_bytes(b"\x89PNG\x00")
+        (assets / "Contents.json").write_text(json.dumps({"images": [{"filename": n} for n in names]}), encoding="utf-8")
+        self.commit()
+        self.assertEqual(self.gate()["decision"], "allowed", self.gate()["confirmed"])
+        # A real address that only looks a little like one is still caught.
+        for line in (_synth_email("jane", "2xample", "com"), _synth_email("me", "3x", "org")):
+            with self.subTest(line=line):
+                self.assertTrue(privacy.scan_text(line, label="t")["confirmed"])
+
+    def test_service_identities_in_history_are_not_people(self):
+        (self.project / "a.txt").write_text("1\n", encoding="utf-8")
+        self.commit("web merge", GIT_COMMITTER_NAME="GitHub", GIT_COMMITTER_EMAIL="noreply@" + "github.com")
+        (self.project / "a.txt").write_text("2\n", encoding="utf-8")
+        self.commit("ci", GIT_AUTHOR_NAME="GitHub Action", GIT_AUTHOR_EMAIL="action@" + "github.com",
+                    GIT_COMMITTER_NAME="github-actions[bot]",
+                    GIT_COMMITTER_EMAIL="41898282+github-actions[bot]@users.noreply." + "github.com")
+        (self.project / "a.txt").write_text("3\n", encoding="utf-8")
+        self.commit("fix\n\nCo-Authored-By: An Assistant <noreply@" + "assistant-vendor.com>\n"
+                    "Co-Authored-By: renovate[bot] <bot@" + "renovateapp.com>")
+        report = self.gate()
+        self.assertEqual(report["decision"], "allowed", report["confirmed"])
+        # A person's address in the same places is still caught.
+        (self.project / "a.txt").write_text("4\n", encoding="utf-8")
+        self.commit("pair\n\nCo-Authored-By: Real Person <" + _synth_email("real", "privatebox", "net") + ">")
+        self.assertEqual(self.gate()["decision"], "blocked-incident")
+
+    def test_a_big_history_is_read_commit_by_commit_and_a_big_file_in_pieces(self):
+        with mock.patch.object(privacy, "MAX_SCAN_BYTES", 2048):
+            for index in range(6):
+                (self.project / f"gen{index}.txt").write_text("".join(f"line {n}\n" for n in range(400)),
+                                                             encoding="utf-8")
+                self.commit(f"generated {index}")
+            report = self.gate()
+            self.assertEqual(report["decision"], "allowed", report["coverage"]["unavailable"])
+            # A leak deep inside a big file in an old commit is found, though the file is far over the piece size.
+            big = "".join(f"row {n}\n" for n in range(2000)) + "key = " + _synth_token() + "\n"
+            (self.project / "data.txt").write_text(big, encoding="utf-8")
+            self.commit("big")
+            (self.project / "data.txt").unlink()
+            self.commit("remove big")
+            self.assertEqual(self.gate()["decision"], "blocked-incident")
+
+    def test_one_commit_too_big_to_read_is_named_and_the_hold_stays(self):
+        (self.project / "huge.txt").write_text("x\n" * 5000, encoding="utf-8")
+        self.commit("vendored")
+        with mock.patch.object(privacy, "MAX_COMMIT_DIFF_BYTES", 1024):
+            report = self.gate()
+        self.assertEqual(report["decision"], "held")
+        reason = report["coverage"]["unavailable"][0]["reason"]
+        self.assertIn("git show --stat", reason)
+        self.assertIn("not checked", reason)
+
+
 class ThreeFoundationParityTests(unittest.TestCase):
     def test_canonical_single_source_and_first_load_order_across_all_adapters_and_modes(self):
         expected = ("code-privacy", "code-bounds", "plain-english")
@@ -609,7 +710,7 @@ class ThreeFoundationParityTests(unittest.TestCase):
             "manual": "star-code/START.md",
         }
         for include_onboarding in (True, False):
-            for adapter, target in startup_targets.items():
+            for adapter, target in ((n, t) for n, t in startup_targets.items() if n in platforms.adapters()):
                 with self.subTest(adapter=adapter, include_onboarding=include_onboarding):
                     files = importlib.import_module("adapters." + adapter).render(
                         ROOT, include_onboarding=include_onboarding
@@ -959,10 +1060,16 @@ class DefaultMapsAndTransparencyAuditTests(unittest.TestCase):
             ".github/workflows/pages.yml",
         ):
             self.assertIn(rel, code_map)
-            self.assertTrue((ROOT / rel).is_file())
+            if not platforms.RELEASE_PACKAGE or not rel.startswith(("tools/", ".github/")):
+                self.assertTrue((ROOT / rel).is_file(), rel)
 
-        # Self-scan Star Code's own files and Git history (skipping tests/ temp dirs via scope/files)
-        self_rep = privacy.gate_publication(ROOT, check_files=True, check_git=True)
+        # Self-scan Star Code's own files and Git history (skipping tests/ temp dirs via scope/files).
+        # A fresh clone may have no git name or email set; give the check a synthetic safe one for this run
+        # only (git's own GIT_CONFIG_* variables), so the scan tests the files and history, not this machine.
+        identity = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "Star Code",
+                    "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": "noreply@local"}
+        with mock.patch.dict(os.environ, identity):
+            self_rep = privacy.gate_publication(ROOT, check_files=True, check_git=True)
         self.assertEqual(self_rep["confirmed"], [], f"Self-scan confirmed hits: {self_rep['confirmed']}")
         self.assertEqual(self_rep["suspected"], [], f"Self-scan suspected hits: {self_rep['suspected']}")
         self.assertEqual(self_rep["decision"], "allowed")
@@ -996,6 +1103,7 @@ class DefaultMapsAndTransparencyAuditTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("Code Privacy incident" in r for r in reasons))
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

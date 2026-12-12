@@ -11,7 +11,7 @@
     "source_owner": {"type": "string", "minLength": 1},
     "sequence": {"type": "integer", "minimum": 0},
     "skill": {"enum": ["code-privacy", "code-bounds", "plain-english", "cross-code", "code-design", "code-structure", "clean-code", "code-tester", "code-requests", "code-hygiene", "code-compression"]},
-    "skill_version": {"const": "0.4.0-experimental.1"},
+    "skill_version": {"const": "0.4"},
     "maturity": {"const": "beta"},
     "next_owner": {"type": "string", "minLength": 1},
     "foundations": {"const": ["code-privacy", "code-bounds", "plain-english"]},
