@@ -1186,6 +1186,42 @@ def _print_privacy_report(report, as_json=False):
         print("  Next: " + step)
 
 
+def run_trash_cli(project, args):
+    """Code Hygiene's recoverable trash: move, list and restore. Nothing is ever deleted here."""
+    sys.path.insert(0, str(BUNDLE))
+    from shared import hygiene
+
+    if args.trash_action == "move":
+        result = hygiene.move_to_trash(project, args.paths, args.reason,
+                                       include_uncommitted=args.include_uncommitted, dry_run=args.dry_run)
+    elif args.trash_action == "list":
+        result = {"batches": hygiene.list_trash(project)}
+    else:
+        result = hygiene.restore(project, args.batch)
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    elif args.trash_action == "move":
+        verb = "Would move" if result["dry_run"] else "Moved"
+        for item in result["planned"] if result["dry_run"] else result["moved"]:
+            print(f"{verb}: {item['path']} ({item['files']} file(s), {item['bytes']} bytes; {item['detail']})")
+        for item in result["held"]:
+            print(f"Left in place: {item['path']} ({item['why']})")
+        if result["batch"]:
+            print(f"Trash batch: {result['batch']}. Undo with: starcode.py --project . trash restore {result['batch']}")
+    elif args.trash_action == "list":
+        if not result["batches"]:
+            print("The Star Code trash is empty.")
+        for batch in result["batches"]:
+            print(f"{batch['batch']}: {len(batch['items'])} item(s), {batch['bytes']} bytes. {batch['reason']}")
+    else:
+        for path in result["restored"]:
+            print(f"Restored: {path}")
+        for item in result["held"]:
+            print(f"Not restored: {item['path']} ({item['why']})")
+    held = result.get("held") if isinstance(result, dict) else None
+    return 3 if held else 0
+
+
 def run_privacy_cli(project, scope, args):
     priv = _privacy_mod()
     action = args.privacy_action
@@ -1197,7 +1233,75 @@ def run_privacy_cli(project, scope, args):
             print(result["message"])
         return 0
 
+    if action in ("terms", "status", "test"):
+        # Only you add terms, in your own text editor. Star Code never writes your details into the list and never
+        # shows them: status counts them, test uses fake values only. Everything here runs on this computer.
+        terms = priv._terms_module()
+        sub = "status" if action == "status" else ("test" if action == "test" else args.terms_action)
+        if sub == "test":
+            result = terms.demo()
+            lines = ["Privacy test: fake data planted in a throwaway folder and scanned on this computer."]
+            lines += [f"  Planted: {item}" for item in result["planted"]]
+            lines += [f"  Caught:  {item}" for item in result["findings"]]
+            lines.append("  Hidden:  " + ("yes, the report shows neither fake value" if result["hidden_in_report"]
+                                         else "NO, a fake value appeared in the report"))
+            lines.append("  Cleaned: " + ("the throwaway folder is deleted" if result["folder_deleted"] else "NO"))
+            lines.append("  Network: none used. Your own list was not read or changed.")
+            ok = result["hidden_in_report"] and result["folder_deleted"] and {"private_term"} <= set(result["caught"])
+            print(json.dumps(result, indent=2, ensure_ascii=False) if args.json else "\n".join(lines))
+            return 0 if ok else 1
+        if sub == "setup":
+            result = terms.setup()
+        elif sub == "edit":
+            result = terms.edit()
+        elif sub == "export":
+            if not args.destination:
+                print("Name the file to write the unlocked copy to, outside every project.", file=sys.stderr)
+                return 2
+            result = dict(terms.export(args.destination), **terms.status())
+        elif sub == "wipe":
+            result = dict(terms.wipe(), **terms.status())
+        else:
+            result = terms.status()
+        if sub == "wipe":
+            message = "Your private-terms list, any editor copy and its key are deleted."
+        else:
+            message = terms.describe(result)
+        if sub != "wipe" and result["exists"]:
+            if sub == "edit" and not result.get("opened") and not result.get("already_open"):
+                message += "\nNo text editor could be shown here (no desktop). Run this again from your desktop."
+            if sub == "export":
+                message = f"Wrote an unlocked copy to {result['exported_to']}. {result['warning']}\n" + message
+        for warning in result.get("warnings", []):
+            message += f"\nWarning: {warning}"
+        print(json.dumps(result, indent=2, ensure_ascii=False) if args.json else message)
+        return 0
+
+    if action == "review":
+        # The privacy review before a commit or push. It prints counts and file names only: the items
+        # themselves are shown only to you, in your own editor or on a real terminal.
+        from shared import privacy_review
+        terminal = sys.stdin.isatty() and sys.stdout.isatty() and not args.json
+        result = privacy_review.run(project, args.session or "terminal", "commit" if args.commit else "push",
+                                    terminal=terminal and privacy_review.private_terms.editor_command(
+                                        privacy_review.review_file()) is None)
+        print(json.dumps(result, indent=2, ensure_ascii=False) if args.json else result["message"] or
+              "Privacy check: nothing to check outside a Git repository.")
+        return 0 if result["status"] == "clear" else 1
+
     extra_terms = _read_extra_private_terms(getattr(args, "private_terms_stdin", False))
+    if action == "remove-terms":
+        cfg = priv.load_private_config(project, extra_terms=extra_terms)
+        result = priv.remove_terms_from_files(project, cfg)
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        elif not result["terms"]:
+            print("No private terms are set. Add yours with: starcode.py privacy terms edit")
+        else:
+            print(f"Replaced {result['replacements']} match(es) with [private] in {len(result['files_changed'])} file(s)"
+                  + "".join(f"\n  {name}" for name in result["files_changed"])
+                  + "\nCheck the change with git diff. Text already in Git history needs a history rewrite before you publish.")
+        return 0
     reveal = bool(getattr(args, "reveal", False))
     as_json = bool(getattr(args, "json", False))
     rel_scope = scope.relative_to(project).as_posix() if scope != project else "."
@@ -1488,8 +1592,11 @@ def parser_for(registry):
     parser.add_argument("--output", action="append", help="allowed output for the host")
     parser.set_defaults(request=None)
     sub = parser.add_subparsers(dest="command")
-    for command in ["ask", "profile", *registry]:
+    for command in ["ask", "profile", "welcome", *registry]:
         child = sub.add_parser(command)
+        if command == "welcome":
+            child.add_argument("--app", choices=("claude", "chatgpt", "antigravity", "opencode"),
+                               help="the app to show the commands for (default: the app this copy is installed in)")
         if command == "start":
             child.add_argument("goal", nargs="?", help="the original project idea")
             child.add_argument("--form", action="store_true", help="return only missing choices and the profile as JSON")
@@ -1509,11 +1616,14 @@ def parser_for(registry):
                 ("archive", "scan a ZIP archive's filenames, comments and text members"),
                 ("gate", "run the combined fail-closed publication gate"),
                 ("init-config", "create a private mode-0600 .star-code/privacy.json template if absent"),
+                ("remove-terms", "replace your private terms in the project's text files with [private]"),
             ):
                 sp = psub.add_parser(sub_name, help=desc)
                 sp.add_argument("--json", action="store_true", help="output machine-readable JSON")
-                if sub_name != "init-config":
+                if sub_name not in {"init-config", "remove-terms"}:
                     sp.add_argument("--reveal", action="store_true", help="privately include matched values for verified owner review")
+                    sp.add_argument("--private-terms-stdin", action="store_true", help="read extra private terms from stdin, one per line")
+                if sub_name == "remove-terms":
                     sp.add_argument("--private-terms-stdin", action="store_true", help="read extra private terms from stdin, one per line")
                 if sub_name == "scan":
                     sp.add_argument("--incremental", action="store_true",
@@ -1535,6 +1645,22 @@ def parser_for(registry):
                     sp.add_argument("--destination", help="exact publication destination for owner disclosure matching")
                     sp.add_argument("--text-file", action="append", help="project-relative draft PR/issue/release text file to check")
                     sp.add_argument("--archive", action="append", help="project-relative ZIP archive to check")
+            tp = psub.add_parser("terms", help="your own private-terms list in ~/.star-code, used only to keep those terms out of what you publish")
+            tp.add_argument("terms_action", choices=("setup", "status", "edit", "export", "wipe"),
+                            help="edit opens it in your own text editor; status shows where it is, whether it is locked "
+                                 "and how many entries, never the entries; export writes an unlocked copy to a file you "
+                                 "name; wipe deletes the list and its key; setup creates an empty list")
+            tp.add_argument("destination", nargs="?", help="for export: the file to write the unlocked copy to")
+            tp.add_argument("--json", action="store_true", help="output machine-readable JSON")
+            rp = psub.add_parser("review", help="the privacy check before a commit or push: anything found is listed "
+                                                "for you in your own editor (or on a terminal), never in the output")
+            rp.add_argument("--commit", action="store_true", help="check the staged changes for a commit (default: a push)")
+            rp.add_argument("--session", help="the coding session, so the same item is never put to you twice")
+            rp.add_argument("--json", action="store_true", help="output machine-readable JSON (counts and file names only)")
+            for sub_name, desc in (("status", "where your private-terms list is, whether it is locked, which vault, how many entries"),
+                                   ("test", "plant fake private data in a throwaway folder and show the scan catching and hiding it, offline")):
+                sp = psub.add_parser(sub_name, help=desc)
+                sp.add_argument("--json", action="store_true", help="output machine-readable JSON")
         elif command == "starcode-pass":
             child.add_argument("--mode", dest="pass_mode", choices=("quick", "comprehensive", "followup"), default="quick",
                                help="selectable assessment mode (quick, comprehensive, or followup)")
@@ -1588,12 +1714,37 @@ def parser_for(registry):
     p_mi.add_argument("--query", help="optional case-insensitive filter term")
     p_mi.add_argument("--no-verify", action="store_true", help="skip disk existence checks on referenced map paths")
     p_mi.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    p_trash = sub.add_parser("trash", help="Code Hygiene: reviewable, recoverable removals into .star-code/trash/")
+    tsub = p_trash.add_subparsers(dest="trash_action", required=True)
+    p_tmove = tsub.add_parser("move", help="move items no longer needed into a new trash batch (never deletes)")
+    p_tmove.add_argument("paths", nargs="+", help="project-relative files or folders")
+    p_tmove.add_argument("--reason", required=True, help="why the current version no longer needs these items")
+    p_tmove.add_argument("--dry-run", action="store_true", help="show what would be moved and held, change nothing")
+    p_tmove.add_argument("--include-uncommitted", action="store_true",
+                         help="also move items holding uncommitted work, only after the owner said so")
+    p_tmove.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    p_tlist = tsub.add_parser("list", help="list trash batches read-only")
+    p_tlist.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    p_trest = tsub.add_parser("restore", help="move one batch's items back where they were")
+    p_trest.add_argument("batch", help="batch name from trash list")
+    p_trest.add_argument("--json", action="store_true", help="output machine-readable JSON")
     p_con = sub.add_parser("condense", help="locally and reversibly condense noisy logs while preserving errors and exit codes")
     p_con.add_argument("--file", help="project-relative text file to condense (defaults to stdin)")
     p_con.add_argument("--max-lines", type=int, default=60, help="target maximum condensed line budget (default: 60)")
     p_con.add_argument("--redact", action="store_true", help="redact sensitive patterns locally before returning")
     p_con.add_argument("--json", action="store_true", help="output machine-readable JSON")
     return parser
+
+
+def welcome_screen(app=None):
+    """The welcome screen from the end of the first install, shown again (starcode.py welcome)."""
+    from shared import welcome
+    installed_in = BUNDLE.resolve().as_posix()
+    app = app or ("chatgpt" if "/.codex/" in installed_in + "/" else "antigravity" if "/.gemini/" in installed_in
+                  else "opencode" if "/opencode" in installed_in else "claude")
+    commands = [path.stem for path in (BUNDLE / "commands").glob("*.md")] if (BUNDLE / "commands").is_dir() else None
+    os_name = "Windows" if os.name == "nt" else "macOS" if sys.platform == "darwin" else "Linux"
+    return welcome.screen(app, os_name, commands, welcome.terminal_width())
 
 
 def main(argv=None):
@@ -1604,7 +1755,9 @@ def main(argv=None):
     if not scope.is_dir():
         raise ValueError("The requested scope must be an existing project directory.")
     command = args.command or "ask"
-    if command == "start":
+    if command == "welcome":
+        print(welcome_screen(getattr(args, "app", None)))
+    elif command == "start":
         onboarding(scope, supplied_answers(args), save=args.save, form=args.form)
     elif command == "profile":
         print(json.dumps(profile_snapshot(scope), ensure_ascii=False, sort_keys=True))
@@ -1690,6 +1843,8 @@ def main(argv=None):
         eff = _efficiency_mod()
         result = eff.map_index(project, scope, query=args.query, verify_paths=not args.no_verify)
         print(json.dumps(result, indent=2, ensure_ascii=False))
+    elif command == "trash":
+        return run_trash_cli(project, args)
     elif command == "condense":
         eff = _efficiency_mod()
         priv = _privacy_mod()

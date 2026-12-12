@@ -12,6 +12,9 @@ import unittest
 
 from adapters import chatgpt
 from install import apply
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
+PLATFORM = "chatgpt"  # this module is this platform's own tests
 
 
 BUNDLE = Path(__file__).resolve().parents[1]
@@ -153,3 +156,5 @@ class NativeDesktopRuntimeTests(unittest.TestCase):
             checksum = hashlib.sha256(guidance.encode()).hexdigest()
             print(f"{version} | {len(membership)} package files | {len(names)} skills | {len(commands)} routes"
                   f" | {len(guidance.encode())} startup bytes | SHA-256 {checksum}")
+
+load_tests = platforms.load_tests

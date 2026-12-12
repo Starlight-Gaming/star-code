@@ -1,0 +1,6 @@
+# Check every text file out with LF line endings on every system, Windows included, so a clone
+# matches the release byte for byte and Star Code reads its own files the same way everywhere.
+* text=auto eol=lf
+*.zip binary
+*.jpg binary
+*.webp binary

@@ -488,3 +488,17 @@ a.line-number:focus-visible { outline-offset: -.18rem; outline-color: #efafd2; }
 @media (max-width: 58rem) {
   .roadmap-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.bug-banner {
+  background: #b3261e;
+  color: #ffffff;
+  padding: 1rem clamp(1rem, 4vw, 2.5rem);
+  border-bottom: 4px solid #7a1712;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.bug-banner p { margin: 0 auto 0.5rem; max-width: 70rem; }
+.bug-banner p:last-child { margin-bottom: 0; }
+.bug-banner-title { font-weight: 800; font-size: 1.2rem; }
+.bug-banner a { color: #ffffff; font-weight: 700; text-decoration: underline; }
+.bug-banner a:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }

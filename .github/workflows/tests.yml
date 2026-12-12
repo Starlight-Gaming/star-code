@@ -1,0 +1,85 @@
+name: Tests on Windows, macOS and Linux
+
+# Runs each platform's tests (tests/run.py) on a real Windows, macOS and Linux machine.
+# It only reads the repository: no secrets, no deploy, no writes back.
+on:
+  push:
+    branches:
+      - Experimental
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.platform }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        platform: [claude, chatgpt, antigravity, opencode]
+    env:
+      # The tests commit in scratch repositories; give them an anonymous identity.
+      GIT_AUTHOR_NAME: Star Code
+      GIT_AUTHOR_EMAIL: noreply@local
+      GIT_COMMITTER_NAME: Star Code
+      GIT_COMMITTER_EMAIL: noreply@local
+      STAR_CODE_TEST_QUIET: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Star Code's own privacy check wants a Git name and email in the Git settings, and the
+      # runners have none. The global settings, unlike GIT_CONFIG_* variables, still let a test
+      # repository set its own.
+      - name: Give Git the anonymous Star Code identity
+        run: |
+          git config --global user.name "Star Code"
+          git config --global user.email noreply@local
+
+      - name: Run the tests (macOS and Linux)
+        if: runner.os != 'Windows'
+        run: |
+          python3 --version
+          python3 -B tests/run.py "${{ matrix.platform }}"
+
+      - name: Run the tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          py -3 --version
+          py -3 -B tests\run.py "${{ matrix.platform }}"
+
+      # The self-test that ships in the release zip, run from a freshly built zip, the way a person runs it after
+      # installing. It catches files the tests need that the zip leaves out.
+      - name: Self-test from the built zip (macOS and Linux)
+        if: runner.os != 'Windows'
+        run: |
+          python3 -B pack.py build "$RUNNER_TEMP/star-code.zip"
+          python3 -B -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$RUNNER_TEMP/star-code.zip" "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          # Run it as if inside that coding app: with every marker the app sets (shared/detect.py), so a marker
+          # the self-test's sandbox misses shows up here as a failed install, as it did inside Antigravity and Codex.
+          eval "$(python3 -B -c "import sys; from shared import detect; print(' '.join('export ' + n + '=1;' for n in detect.MARKERS[sys.argv[1]]))" "${{ matrix.platform }}")"
+          python3 -B selftest.py "${{ matrix.platform }}" --owner starlight-gaming
+
+      - name: Self-test from the built zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          py -3 -B pack.py build "$env:RUNNER_TEMP\star-code.zip"
+          py -3 -B -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$env:RUNNER_TEMP\star-code.zip" "$env:RUNNER_TEMP\release"
+          Set-Location "$env:RUNNER_TEMP\release"
+          # As if inside that coding app, with every marker it sets (see the macOS and Linux step).
+          foreach ($name in (py -3 -B -c "import sys; from shared import detect; print('\n'.join(detect.MARKERS[sys.argv[1]]))" "${{ matrix.platform }}")) { Set-Item -Path "env:$name" -Value "1" }
+          py -3 -B selftest.py "${{ matrix.platform }}" --owner starlight-gaming

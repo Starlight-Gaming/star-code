@@ -13,6 +13,8 @@ from unittest import mock
 import install
 from adapters import manual
 from adapters.common import onboarding_text, skill_files
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -380,6 +382,7 @@ class InstallationTests(unittest.TestCase):
         self.apply("uninstall")
         self.assertFalse(any((self.project / name).exists() for name in PAYLOAD))
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

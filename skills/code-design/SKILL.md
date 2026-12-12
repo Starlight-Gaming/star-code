@@ -2,7 +2,7 @@
 name: code-design
 description: Turn a project idea or feature change into a bounded design with interfaces, failure cases, tradeoffs and measurable acceptance checks. Use before implementing new behavior.
 metadata:
-  version: "0.4.0-experimental.1"
+  version: "0.4"
   maturity: "beta"
 ---
 

@@ -6,6 +6,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -24,6 +25,11 @@ import stage_testing_site as stager
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         return
+
+# The markers coding apps set for the commands they run (shared/detect.py). The install under test must not see them.
+APP_MARKERS = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX",
+               "CODEX_CI", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_PROJECT_ID", "OPENCODE", "OPENCODE_PID",
+               "OPENCODE_BIN_PATH", "OPENCODE_SERVER", "OPENCODE_CLIENT"}
 
 
 def _extract_git_ref(ref: str, destination: Path) -> bool:
@@ -362,6 +368,9 @@ class TestStageThreeChannels(unittest.TestCase):
                         requested_paths.clear()
                         proj = base / f"proj-{channel}"
                         proj.mkdir()
+                        # The recipe installs globally by default, so give it a throwaway home folder.
+                        home = base / f"home-{channel}"
+                        home.mkdir()
                         recipe = json.loads((site_dir / channel / "install.txt").read_text(encoding="utf-8"))
                         snippet = _extract_python_snippet(recipe["command"])
                         result = subprocess.run(
@@ -370,12 +379,26 @@ class TestStageThreeChannels(unittest.TestCase):
                             capture_output=True,
                             text=True,
                             timeout=60,
+                            # No app markers: the install is for Antigravity, whichever app runs these tests.
+                            env=dict({key: value for key, value in os.environ.items() if key not in APP_MARKERS},
+                                     STAR_CODE_HOME=str(home)),
                         )
                         self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
                         report = json.loads(result.stdout)
                         self.assertEqual(report["version"], expected_version)
                         self.assertEqual(report["archive_sha256"], expected_sha)
-                        self.assertTrue((proj / ".star-code-install-antigravity.json").is_file())
+                        self.assertEqual(report["scope"], "global")
+                        # One plain result line first; "ready to install" never follows an install.
+                        self.assertTrue(report["result"].startswith("Star Code 0.4 is installed for every project"))
+                        self.assertNotIn("preview", report)
+                        if channel == "experimental":
+                            self.assertEqual(next(iter(report)), "welcome")
+                            self.assertEqual(report["welcome"], "Welcome to Star Code")
+                            self.assertEqual(report["announce"].split(" on ")[0], "Installing for Google Antigravity")
+                        self.assertNotIn("ready to install", json.dumps(report))
+                        self.assertTrue((home / ".star-code-install-antigravity.json").is_file())
+                        self.assertTrue((home / ".gemini/config/plugins/star-code/hooks.json").is_file())
+                        self.assertFalse((proj / ".star-code-install-antigravity.json").exists())
                         self.assertEqual(
                             requested_paths,
                             [f"/{channel}/install-star-code.py", f"/{channel}/star-code-beta.zip"],

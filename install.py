@@ -1,4 +1,19 @@
-"""Preview, install, upgrade and remove project-local integration files."""
+"""Preview, install, upgrade, remove and restore one platform's Star Code files.
+
+By default Star Code installs globally: once, into the coding app's own folders in your home folder, so
+every project gets it (``~/.claude`` for Claude Code, ``~/.codex`` and the personal plugin marketplace
+for Codex, ``~/.config/opencode`` for OpenCode, ``~/.gemini/config/plugins`` for Google Antigravity).
+Name a project folder to install into that project only. A global install keeps its receipt and its
+backups in the home folder (``~/.star-code-install-ADAPTER.json`` and ``~/.star-code/backups/``).
+
+Every install is a clean install for its own platform. Before it writes anything, ``preview`` (and
+``install`` without the yes) lists what the install would back up and remove: an earlier Star Code
+for that platform, overlapping skills and plugins (Karpathy, Superpowers, Ponytail, Caveman and Star
+Tools), and their sections in that platform's instruction files. It gives an approval code with the
+list. ``install --approve CODE`` with that code backs all of it up under ``.star-code/backups/``,
+removes it and installs fresh. ``backups`` lists the backups and ``restore --backup NAME`` puts one
+back, which is also how to go back to the earlier version.
+"""
 from __future__ import annotations
 
 import argparse
@@ -16,9 +31,16 @@ from pathlib import Path, PurePosixPath
 
 sys.dont_write_bytecode = True
 BUNDLE = Path(__file__).resolve().parent
-MERGEABLE = frozenset({"AGENTS.md"})
-MERGE_START = b"<!-- star-code:start -->\n"
-MERGE_END = b"\n<!-- star-code:end -->\n"
+if str(BUNDLE) not in sys.path:
+    sys.path.insert(0, str(BUNDLE))
+from shared import merge as starmerge  # noqa: E402
+from shared import cleanup as starcleanup  # noqa: E402
+from shared import detect  # noqa: E402
+from shared import system as starsystem  # noqa: E402
+from shared import welcome as starwelcome  # noqa: E402
+MERGEABLE = starmerge.MERGEABLE
+MERGE_START = starmerge.MERGE_START
+MERGE_END = starmerge.MERGE_END
 RESERVED_WINDOWS = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
 
 
@@ -72,9 +94,22 @@ def is_link(path):
     return False
 
 
+def system_link(path):
+    """A link the system itself keeps at the top of the disk, like macOS's /var and /tmp (to /private/...).
+
+    Only the system can make those, so they are no sign that someone redirected the install.
+    """
+    if os.name == "nt" or path.parent != Path(path.anchor):
+        return False
+    try:
+        return path.lstat().st_uid == 0
+    except OSError:
+        return False
+
+
 def guard(path):
     for component in (*reversed(path.parents), path):
-        if is_link(component):
+        if is_link(component) and not system_link(component):
             raise InstallError(f"Refusing a linked path component: {component.name}")
 
 
@@ -113,36 +148,36 @@ def project_lock(project):
 
 
 def _wrap_block(content: bytes) -> bytes:
-    return MERGE_START + content.rstrip(b"\n") + MERGE_END
+    return starmerge.wrap_block(content)
 
 
 def _split_merged(data: bytes):
-    start = data.find(MERGE_START)
-    if start == -1:
-        return None
-    if data.find(MERGE_START, start + len(MERGE_START)) != -1:
-        raise InstallError("Multiple Star Code start markers found; preserving file.")
-    end = data.find(MERGE_END, start + len(MERGE_START))
-    if end == -1 or data.find(MERGE_END, end + len(MERGE_END)) != -1:
-        raise InstallError("Malformed Star Code markers found; preserving file.")
-    end_stop = end + len(MERGE_END)
-    return data[:start], data[start:end_stop], data[end_stop:]
+    return starmerge.split_marked(data, InstallError)
+
+
+def _merge_block_digest(name: str, content: bytes) -> str:
+    return starmerge.block_digest(name, content, InstallError)
+
+
+def _merged_digest(name: str, existing: bytes):
+    return starmerge.current_digest(name, existing, InstallError)
+
+
+def _merge_into(name: str, existing: bytes, content: bytes, separator: bytes) -> bytes:
+    return starmerge.merge_into(name, existing, content, separator, InstallError)
+
+
+def _unmerge(name: str, existing: bytes, separator: bytes) -> bytes:
+    return starmerge.unmerge(name, existing, separator, InstallError)
+
+
+def _new_merge_record(name: str, target: Path, content: bytes) -> dict:
+    return starmerge.new_record(name, target.read_bytes(), content, InstallError)
 
 
 def _atomic_write(path: Path, data: bytes):
-    temporary = path.with_name(f".{path.name}.star-code-tmp")
-    guard(temporary)
-    if temporary.exists():
-        temporary.unlink()
-    try:
-        with temporary.open("xb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+    guard(path.parent)
+    starmerge.atomic_write(path, data)
 
 
 def inspect_plan(project, files):
@@ -228,15 +263,25 @@ def check_files(project, hashes, allow_missing):
     return missing
 
 
-def check_merged_files(project, merged_records):
+def check_merged_files(project, merged_records, allow_restored=False):
+    """Check each merged file still holds the recorded Star Code part.
+
+    With ``allow_restored`` (uninstall only), a file whose Star Code part is already
+    gone counts as restored, so an interrupted uninstall can be retried. Those names
+    are returned. A part that is present but changed still stops the operation.
+    """
+    restored = []
     for name, info in merged_records.items():
         path = project / name
         guard(path)
         if not path.is_file():
             raise InstallError(f"Merged instruction file is missing: {name}.")
-        split = _split_merged(path.read_bytes())
-        if split is None or digest(split[1]) != info["block_digest"]:
+        current = _merged_digest(name, path.read_bytes())
+        if current is None and allow_restored:
+            restored.append(name)
+        elif current != info["block_digest"]:
             raise InstallError(f"Merged Star Code section changed in {name}. Its contents have been preserved.")
+    return restored
 
 
 def check_other_owners(project, adapter, hashes, directories):
@@ -264,12 +309,7 @@ def prepare_record(project, adapter, files, hashes, directories, merge_instructi
         target = project / name
         if target.exists():
             if merge_instructions and name in MERGEABLE and target.is_file() and not is_link(target):
-                existing = target.read_bytes()
-                if MERGE_START in existing or MERGE_END in existing:
-                    raise InstallError(f"Existing Star Code markers already present in {name}.")
-                sep = b"\n\n" if existing and not existing.endswith(b"\n") else (b"\n" if existing else b"")
-                block = _wrap_block(files[name])
-                merged_records[name] = {"block_digest": digest(block), "separator": sep.decode("ascii")}
+                merged_records[name] = _new_merge_record(name, target, files[name])
                 continue
             raise InstallError(f"Existing file or directory blocks installation: {name}")
         owned_hashes[name] = expected
@@ -331,32 +371,22 @@ def _apply_merges(project, files, merged_records):
         target = project / name
         guard(target)
         existing = target.read_bytes()
-        split = _split_merged(existing)
-        block = _wrap_block(files[name])
-        if split is not None:
-            if digest(split[1]) == info["block_digest"]:
-                continue
-            updated = split[0] + block + split[2]
-        else:
-            sep = info["separator"].encode("ascii")
-            updated = existing + sep + block
-        _atomic_write(target, updated)
+        if _merged_digest(name, existing) == info["block_digest"]:
+            continue
+        _atomic_write(target, _merge_into(name, existing, files[name], info["separator"].encode("ascii")))
 
 
-def _remove_merges(project, merged_records):
+def _remove_merges(project, merged_records, already_restored=()):
     unmerged = []
     for name, info in sorted(merged_records.items()):
         target = project / name
         guard(target)
         existing = target.read_bytes()
-        split = _split_merged(existing)
-        if split is None or digest(split[1]) != info["block_digest"]:
+        if name in already_restored and _merged_digest(name, existing) is None:
+            continue
+        if _merged_digest(name, existing) != info["block_digest"]:
             raise InstallError(f"Merged Star Code section changed during removal: {name}")
-        prefix, _, suffix = split
-        sep = info.get("separator", "").encode("ascii")
-        if sep and not suffix and prefix.endswith(sep):
-            prefix = prefix[:-len(sep)]
-        _atomic_write(target, prefix + suffix)
+        _atomic_write(target, _unmerge(name, existing, info.get("separator", "").encode("ascii")))
         unmerged.append(name)
     return unmerged
 
@@ -401,7 +431,7 @@ def install_files(project, stage, receipt, cleanup, files, record):
     complete_install(stage, receipt, cleanup, record)
 
 
-def remove_files(project, receipt, record, missing):
+def remove_files(project, receipt, record, missing, already_restored=()):
     removed = []
     for name, expected in sorted(record["files"].items()):
         if name in missing:
@@ -412,7 +442,7 @@ def remove_files(project, receipt, record, missing):
             raise InstallError(f"File changed during removal: {name}")
         path.unlink()
         removed.append(name)
-    unmerged = _remove_merges(project, record.get("merged_files", {}))
+    unmerged = _remove_merges(project, record.get("merged_files", {}), already_restored)
     for name in sorted(set(record["directories"]), key=lambda item: -len(PurePosixPath(item).parts)):
         path = project / name
         guard(path)
@@ -427,6 +457,8 @@ def remove_files(project, receipt, record, missing):
     result = {"summary": "removed", "files": removed, "already_missing": missing}
     if unmerged:
         result["restored_merged"] = unmerged
+    if already_restored:
+        result["already_restored_merged"] = sorted(already_restored)
     return result
 
 
@@ -440,18 +472,13 @@ def upgrade_files(project, adapter, receipt, old_record, files, hashes, director
     new_merged = {}
     for name, expected in hashes.items():
         if name in old_merged:
-            block = _wrap_block(files[name])
-            new_merged[name] = {"block_digest": digest(block), "separator": old_merged[name].get("separator", "")}
+            new_merged[name] = {"block_digest": _merge_block_digest(name, files[name]),
+                                "separator": old_merged[name].get("separator", "")}
             continue
         target = project / name
         if name not in old_owned and target.exists():
             if merge_instructions and name in MERGEABLE and target.is_file() and not is_link(target):
-                existing = target.read_bytes()
-                if MERGE_START in existing or MERGE_END in existing:
-                    raise InstallError(f"Existing Star Code markers already present in {name}.")
-                sep = b"\n\n" if existing and not existing.endswith(b"\n") else (b"\n" if existing else b"")
-                block = _wrap_block(files[name])
-                new_merged[name] = {"block_digest": digest(block), "separator": sep.decode("ascii")}
+                new_merged[name] = _new_merge_record(name, target, files[name])
                 continue
             raise InstallError(f"Existing file or directory blocks upgrade: {name}")
         new_owned[name] = expected
@@ -559,15 +586,22 @@ def upgrade_files(project, adapter, receipt, old_record, files, hashes, director
 
 
 def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str,
-          *, merge_instructions: bool = False) -> dict:
+          *, merge_instructions: bool = False, scope: str = "project") -> dict:
     if operation not in ("install", "preview", "upgrade", "uninstall"):
         raise InstallError("Unknown installation operation.")
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", adapter):
         raise InstallError("Invalid adapter identifier.")
     project = Path(project).absolute()
     guard(project)
-    if ".." in project.parts or not project.is_dir() or project.parent == project or project == Path.home():
-        raise InstallError("Choose an existing project directory below a filesystem root and separate from your home directory.")
+    if scope == "global":
+        if project != global_root():
+            raise InstallError("A global install goes into your home folder.")
+        if ".." in project.parts or not project.is_dir() or project.parent == project:
+            raise InstallError("Your home folder could not be found.")
+    elif (".." in project.parts or not project.is_dir() or project.parent == project
+          or project in (Path.home(), global_root())):
+        raise InstallError("Choose an existing project directory below a filesystem root and separate from your home "
+                           "directory. To install for every project, run the install without a project (global).")
     if project == BUNDLE or project in BUNDLE.parents:
         raise InstallError("Choose a project separate from the bundle.")
     receipt = project / f".star-code-install-{adapter}.json"
@@ -583,9 +617,9 @@ def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str,
             if operation == "uninstall":
                 record = load_record(receipt, adapter)
                 missing = check_files(project, record["files"], allow_missing=True)
-                check_merged_files(project, record.get("merged_files", {}))
+                restored = check_merged_files(project, record.get("merged_files", {}), allow_restored=True)
                 complete_install(stage, receipt, cleanup, record)
-                return remove_files(project, receipt, record, missing)
+                return remove_files(project, receipt, record, missing, restored)
             if operation == "upgrade":
                 old_record = load_record(receipt, adapter)
                 complete_install(stage, receipt, cleanup, old_record)
@@ -594,7 +628,7 @@ def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str,
             old_peek = load_record(receipt, adapter)
             for name in old_peek.get("merged_files", {}):
                 if name in files:
-                    merged_expected[name] = digest(_wrap_block(files[name]))
+                    merged_expected[name] = _merge_block_digest(name, files[name])
             owned_expected = {k: v for k, v in hashes.items() if k not in merged_expected}
             record = read_record(receipt, adapter, owned_expected, directories, merged_expected)
             check_files(project, record["files"], allow_missing=False)
@@ -652,22 +686,285 @@ def apply(project: Path, adapter: str, files: dict[str, bytes], operation: str,
         return out
 
 
+ASK = "Star Code will back up and remove these before it installs. Would you allow that?"
+
+# Shown once an install finishes: how to add your own private terms, and what Star Code does with them.
+PRIVATE_TERMS_PROMISE = (
+    "The list is used only to find and remove those terms from your project's files before anything is published. "
+    "Everything runs on this computer. Star Code never uploads, sends, shares or records the list or what it finds. "
+    "It stays in your home folder, outside every project, locked with a key in your system's own vault where there "
+    "is one, and is never committed. Your AI assistant can't read it: Star Code blocks that.")
+
+
+def private_terms_steps(files: dict, scope: str, root=None) -> dict:
+    """Step-by-step instructions for adding your own private terms, using the starcode.py this install put in place."""
+    from shared import system
+    cli = next((name for name in sorted(files) if name.endswith("starcode.py")), "starcode.py")
+    if root is not None:
+        cli = str(Path(root).absolute() / cli)
+    elif scope == "global":
+        cli = str(global_root() / cli)
+    # The list is one list for your whole computer, kept in ~/.star-code, so these commands name no project.
+    run = f'{system.python()} -B "{cli}"'
+    return {
+        "title": "Keep your own details out of what you publish",
+        "starcode": cli,
+        "one_list": "This is one list for your whole computer, kept in ~/.star-code in your home folder. Every "
+                    "project and every coding agent uses the same list, whichever folder you run the command in.",
+        "why": "Star Code's privacy check finds common secrets by itself, but it can't know your name, your email "
+               "addresses or other details that are yours. List them once and every push and release is checked for them.",
+        "steps": [
+            f"1. Open your private-terms list in your own text editor: type /star-privacy in your coding agent, or run "
+            f"{run} privacy terms edit. You can open it to view or change it any time this way.",
+            "2. At the bottom of the file, below the line that says TYPE YOUR TERMS BELOW THIS LINE, add one term per line: your full name, each email address, usernames, a street address, a company "
+            "name. Save and close. The list is locked again each time you save.",
+            f"3. Check it: {run} privacy status (where it is, whether it is locked and how many entries, never the entries).",
+            f"4. See it work on fake data: {run} privacy test",
+            "5. That's it. Before every commit and push, Star Code checks for your terms. If it finds one, it opens a "
+            "short review in your editor where you choose keep out, allow for this session, or never (added to your list). "
+            "When nothing is found it says so. Your agent only sees counts, never the details.",
+        ],
+        "promise": PRIVATE_TERMS_PROMISE,
+        "details": "PRIVACY.md",
+    }
+
+
+def private_terms_editor_wanted(first: bool, has_terms: bool) -> bool:
+    """Whether a finished install opens the private-terms list: always on that app's first install, else only while empty."""
+    return first or not has_terms
+
+
+def open_private_terms_after_install(cli, first: bool = False, app: str = "") -> str:
+    """Open your private-terms list in your own text editor once an install finishes, on every agent.
+
+    On each app's first finished install (``first``), even when the list already has terms from another app, so
+    every app behaves the same; on a later install only while the list is still empty. Never in the tests or where
+    no editor can be shown (no desktop, SSH, CI). It opens in a helper process from the copy just installed, and
+    the install waits a few seconds for the helper to say the editor really came up.
+
+    Returns "opened", "later" (it could not show from inside the app, so the app's next session opens it, see
+    shared/hooks.py) or "" (not wanted, or no desktop at all).
+    """
+    if os.environ.get("STAR_CODE_TEST_QUIET"):
+        return ""
+    from shared import hooks, private_terms
+    try:
+        if not private_terms_editor_wanted(first, bool(private_terms.load()[0])):
+            return ""
+        if os.environ.get("STAR_CODE_NO_EDITOR") or os.environ.get("CI"):
+            return ""
+        installed = Path(cli).parent
+        if not (installed / "shared" / "private_terms.py").is_file():
+            return ""
+        if private_terms.editor_command(private_terms.editor_copy()) is not None:
+            private_terms.clear_editor_status()
+            hooks.launch_editor([sys.executable, "-B", "-c", hooks.EDIT_HELPER, str(installed)])
+            if private_terms.wait_for_editor(EDITOR_WAIT_SECONDS):
+                private_terms.set_pending(app, False)
+                return "opened"
+    except (OSError, ValueError):
+        pass
+    if app:
+        private_terms.set_pending(app, True)
+        return "later"
+    return ""
+
+
+def remove_private_terms_if_last() -> dict:
+    """After a global uninstall, delete your private-terms list and its vault key once no agent has Star Code."""
+    others = sorted(p.name for p in global_root().glob(".star-code-install-*.json"))
+    if others:
+        return {"kept": True, "reason": "Star Code is still installed for another agent", "receipts": others}
+    from shared import private_terms
+    return dict(private_terms.wipe(), kept=False)
+
+
+def global_root() -> Path:
+    """The home folder a global install goes into (STAR_CODE_HOME when set, as in the tests)."""
+    return starcleanup.home().absolute()
+
+
+def clean_apply(project, adapter: str, files: dict[str, bytes], operation: str,
+                merge_instructions: bool = False, approve: str | None = None, scope: str = "project",
+                workspace=None) -> dict:
+    """Preview or install as a clean install: list, back up and remove what overlaps first, after one yes."""
+    def run(operation):
+        return apply(project, adapter, files, operation, merge_instructions=merge_instructions, scope=scope)
+
+    where = "--global" if scope == "global" else "."
+    if operation == "check":
+        return run("preview")
+    if operation not in ("preview", "install"):
+        return run(operation)
+    project = Path(project).absolute()
+    receipt = project / f".star-code-install-{adapter}.json"
+    previous = None
+    identical = False
+    if receipt.is_file() and not receipt.is_symlink():
+        try:
+            peek = run("preview")
+        except InstallError:
+            peek = None
+        identical = peek is not None and peek.get("summary") == "already installed"
+        # Every install is a clean one: the earlier copy is backed up and taken out, even when it matches, so
+        # nothing stale or doubled is left behind. It is on the one list the install asks about, like everything
+        # else it removes. "check" (used after an install to confirm it) still says "already installed".
+        if True:
+            try:
+                previous = json.loads(receipt.read_bytes())
+            except ValueError as error:
+                raise InstallError("The earlier installation receipt cannot be read.") from error
+            if not isinstance(previous, dict) or not isinstance(previous.get("files"), dict):
+                raise InstallError("The earlier installation receipt has an unexpected layout.")
+    # A global install also checks the folder it is run from for a clashing per-project install.
+    workspace = (Path(workspace) if workspace is not None else Path.cwd()) if scope == "global" else None
+    items = starcleanup.plan(adapter, project, files, previous, workspace)
+    if not items:
+        return run(operation)
+    code = starcleanup.approval(items)
+    asked = {"needs_your_yes": starcleanup.summary(items), "ask": ASK, "approval": code}
+    if operation == "preview" or approve != code:
+        if operation == "install" and approve is not None:
+            raise InstallError("The approval code does not match this list. Preview again and ask again.")
+        if previous and identical:
+            out = {"summary": "ready to reinstall", "files": sorted(files), "replaces": previous.get("version", "unknown")}
+        elif previous:
+            out = {"summary": "ready to replace", "files": sorted(files), "replaces": previous.get("version", "unknown")}
+        else:
+            try:
+                out = run("preview")
+            except InstallError:
+                out = {"summary": "ready to install", "files": sorted(files)}
+        out.update(asked)
+        if operation == "install":
+            out["summary"] = "waiting for your yes"
+        return out
+    done = starcleanup.clear(adapter, project, items, previous, files)
+    try:
+        out = run("install")
+    except InstallError as error:
+        raise InstallError(f"{error} Everything Star Code removed is saved in {done['backup_folder']}. "
+                           f"To put it back, run: install.py restore {adapter} {where} --backup {done['backup']}") from error
+    out.update(backup=done["backup_folder"], removed=done["removed"],
+               restore=f"install.py restore {adapter} {where} --backup {done['backup']}")
+    if previous:
+        out["replaced"] = previous.get("version", "unknown")
+        if identical and out.get("summary") == "installed":
+            out["summary"] = "reinstalled"
+    return out
+
+
+WELCOME = starwelcome.WELCOME
+# An agent that runs install.py itself, not through the setup recipe, gets the same instruction the recipe gives.
+SHOW_FIRST = ("Start your reply with welcome_screen, shown to the person exactly as given, as plain text, "
+              "before anything else. Then report the result.")
+FINISHED = ("installed", "reinstalled", "replaced", "upgraded")
+# How long an install waits for the editing helper to say the editor really came up.
+EDITOR_WAIT_SECONDS = 6.0
+
+
 def main(argv=None):
     registry = json.loads((BUNDLE / "adapters/registry.json").read_bytes())["adapters"]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["preview", "install", "upgrade", "uninstall"])
+    parser.add_argument("operation", choices=["preview", "check", "install", "upgrade", "uninstall", "backups", "restore"])
     parser.add_argument("adapter", choices=registry)
-    parser.add_argument("project", type=Path, help="existing project directory")
-    parser.add_argument("--merge-instructions", action="store_true",
-                        help="When an existing AGENTS.md blocks install/upgrade, append a delimited Star Code section while preserving existing text.")
+    parser.add_argument("project", type=Path, nargs="?",
+                        help="a project folder, to install into that project only; leave it out to install globally")
+    parser.add_argument("--global", dest="global_install", action="store_true",
+                        help="install once for every project, in the coding app's folders in your home folder (the default "
+                             "when no project is named)")
+    merge = parser.add_mutually_exclusive_group()
+    merge.add_argument("--merge-instructions", dest="merge_instructions", action="store_true", default=True,
+                       help="Default. When CLAUDE.md, AGENTS.md or .claude/settings.json already exists, add a marked "
+                            "Star Code section (or Star Code hook entries) and keep everything else.")
+    merge.add_argument("--no-merge-instructions", dest="merge_instructions", action="store_false",
+                       help="Stop instead when one of those files already exists.")
     parser.add_argument("--foundations-only", action="store_true",
                         help="Load only Code Privacy, Code Bounds and Plain English in the always-on startup rule (leaving onboarding in cross-code and /start).")
+    parser.add_argument("--approve", metavar="CODE",
+                        help="the approval code from preview, given only after the user says yes to its list")
+    parser.add_argument("--backup", metavar="NAME", help="with restore: the backup to put back, from backups")
+    parser.add_argument("--workspace", type=Path, metavar="FOLDER",
+                        help="with a global install: the folder you work in, checked for a clashing per-project "
+                             "install (default: the current folder)")
+    parser.add_argument("--for-another-app", dest="another_app", action="store_true",
+                        help="the person asked to install for an app other than the one this runs in (DACI's Detect "
+                             "step otherwise stops on that mismatch)")
     args = parser.parse_args(argv)
+    if args.global_install and args.project is not None:
+        parser.error("name a project or --global, not both")
+    scope = "project" if args.project is not None else "global"
+    if scope == "global":
+        args.project = global_root()
     try:
-        adapter = importlib.import_module(f"adapters.{args.adapter}")
-        rendered = adapter.render(BUNDLE, include_onboarding=not args.foundations_only)
-        result = apply(args.project, args.adapter, rendered, args.operation,
-                       merge_instructions=args.merge_instructions)
+        if scope == "global" and args.adapter == "manual":
+            raise InstallError("The manual adapter installs into a project only. Name the project folder.")
+        if args.operation == "backups":
+            result = {"backups": starcleanup.list_backups(args.project)}
+        elif args.operation == "restore":
+            if not args.backup:
+                raise InstallError("Name the backup to restore with --backup. Run backups to list them.")
+            with project_lock(Path(args.project).absolute()):
+                result = starcleanup.restore(args.project, args.backup)
+        else:
+            # DACI: Detect the app and the system and Announce them before anything is cleaned or installed.
+            detected = detect.check(args.adapter, another_app=args.another_app) if args.operation in (
+                "preview", "install", "upgrade") else {}
+            adapter = importlib.import_module(f"adapters.{args.adapter}")
+            options = {"scope": "global"} if scope == "global" else {}
+            rendered = adapter.render(BUNDLE, include_onboarding=not args.foundations_only, **options)
+            result = clean_apply(args.project, args.adapter, rendered, args.operation,
+                                 merge_instructions=args.merge_instructions, approve=args.approve, scope=scope,
+                                 workspace=args.workspace)
+            result["scope"] = scope
+            if detected:
+                result = {**detected, **result}
+            first = (args.operation in ("install", "upgrade") and result.get("summary") in FINISHED
+                     and args.adapter in starwelcome.APPS and starwelcome.first_time(args.adapter, global_root()))
+            if first:
+                # The end of DACI: the first finished install for an app opens with the welcome screen, after the
+                # clean-up and the install. Later installs show only the short summary.
+                commands = [PurePosixPath(name).stem for name in rendered if "/commands/" in f"/{name}"
+                            and name.endswith(".md")]
+                shown = starwelcome.screen(args.adapter, starsystem.NAMES[starsystem.current()], commands,
+                                           starwelcome.terminal_width())
+                result = {"welcome": WELCOME, "welcome_screen": shown, "show_first": SHOW_FIRST, **result}
+                starwelcome.mark_welcomed(args.adapter, global_root())
+                if sys.stdout.isatty():  # a person running this in a terminal sees the screen itself
+                    print(shown + "\n")
+            if args.operation == "uninstall" and scope == "global" and result.get("summary") == "removed":
+                if hasattr(adapter, "finish_global_uninstall"):
+                    result["codex"] = adapter.finish_global_uninstall()
+                result["private_terms"] = remove_private_terms_if_last()
+            if (args.operation in ("install", "upgrade") and scope == "global"
+                    and result.get("summary") in ("installed", "reinstalled", "replaced", "upgraded", "already installed", "already up to date")
+                    and hasattr(adapter, "finish_global_install")):
+                # Codex: the files only list Star Code; Codex's own install puts it in use (see adapters/chatgpt.py).
+                version = json.loads((BUNDLE / "plugin.json").read_bytes())["version"]
+                result["codex"] = adapter.finish_global_install(version)
+            if args.operation == "install" and result.get("summary") in ("installed", "reinstalled", "replaced"):
+                result["private_terms"] = private_terms_steps(
+                    rendered, scope, global_root() if scope == "global" else args.project)
+                shown = open_private_terms_after_install(result["private_terms"]["starcode"], first=first,
+                                                         app=args.adapter if args.adapter in starwelcome.APPS else "")
+                if shown == "opened":
+                    result["private_terms"]["opened"] = (
+                        "Your private-terms list is open in your text editor now. Type your terms at the bottom, "
+                        "below the line that says TYPE YOUR TERMS BELOW THIS LINE, then save and close.")
+                elif shown == "later":
+                    name = detect.APPS.get(args.adapter, "the app")
+                    result["private_terms"]["opens_next_session"] = (
+                        f"Your text editor could not be opened from inside {name} just now, so your private-terms "
+                        f"list was not shown. It opens by itself when you start your next {name} session after "
+                        "restarting it. You can also open it any time with the first step below.")
+                # EXPERIMENTAL-ONLY (remove before main, with the start gate block in selftest.py):
+                import selftest
+                if selftest.EXPERIMENTAL_SELFTEST_AFTER_INSTALL:
+                    try:
+                        result["self_test"] = selftest.after_install(args.adapter, sys.stdin.isatty() and sys.stdout.isatty())
+                    except (KeyError, RuntimeError) as error:
+                        # The install itself is done; a self-test that cannot start must not undo or hide that.
+                        result["self_test"] = {"started": False, "error": str(error)}
     except (ValueError, OSError, ImportError) as error:
         parser.exit(1, f"Installation stopped: {error}\n")
     print(json.dumps(result, indent=2))

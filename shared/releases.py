@@ -29,9 +29,15 @@ OFFICIAL_GITHUB_CDN = (
 )
 MAX_CATALOG_BYTES = 512 * 1024
 MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
-MERGEABLE = frozenset({"AGENTS.md"})
-MERGE_START = b"<!-- star-code:start -->\n"
-MERGE_END = b"\n<!-- star-code:end -->\n"
+try:
+    from shared import merge as starmerge
+except ImportError:  # Loaded by path from inside shared/.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from shared import merge as starmerge
+
+MERGEABLE = starmerge.MERGEABLE
+MERGE_START = starmerge.MERGE_START
+MERGE_END = starmerge.MERGE_END
 RESERVED_WINDOWS = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
 
 RESTART_NOTES = {
@@ -88,9 +94,19 @@ def _is_link(path: Path) -> bool:
     return False
 
 
+def _system_link(path: Path) -> bool:
+    """A link the system keeps at the top of the disk, like macOS's /var and /tmp. Only the system makes those."""
+    if os.name == "nt" or path.parent != Path(path.anchor):
+        return False
+    try:
+        return path.lstat().st_uid == 0
+    except OSError:
+        return False
+
+
 def _guard(path: Path) -> None:
     for component in (*reversed(path.parents), path):
-        if _is_link(component):
+        if _is_link(component) and not _system_link(component):
             raise ReleaseError(f"Refusing a linked path component: {component.name}")
 
 
@@ -98,37 +114,9 @@ def _encode_record(record: dict) -> bytes:
     return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def _wrap_block(content: bytes) -> bytes:
-    return MERGE_START + content.rstrip(b"\n") + MERGE_END
-
-
-def _split_merged(data: bytes):
-    start = data.find(MERGE_START)
-    if start == -1:
-        return None
-    if data.find(MERGE_START, start + len(MERGE_START)) != -1:
-        raise ReleaseError("Multiple Star Code start markers found; preserving file.")
-    end = data.find(MERGE_END, start + len(MERGE_START))
-    if end == -1 or data.find(MERGE_END, end + len(MERGE_END)) != -1:
-        raise ReleaseError("Malformed Star Code markers found; preserving file.")
-    end_stop = end + len(MERGE_END)
-    return data[:start], data[start:end_stop], data[end_stop:]
-
-
 def _atomic_write(path: Path, data: bytes) -> None:
-    temporary = path.with_name(f".{path.name}.star-code-tmp")
-    _guard(temporary)
-    if temporary.exists():
-        temporary.unlink()
-    try:
-        with temporary.open("xb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+    _guard(path.parent)
+    starmerge.atomic_write(path, data)
 
 
 @contextmanager
@@ -248,6 +236,38 @@ def detect_installations(project: Path) -> list[dict]:
             "capabilities": ADAPTER_CAPABILITIES.get(adapter, ADAPTER_CAPABILITIES["manual"]),
         })
     return found
+
+
+def _home() -> Path:
+    value = os.environ.get("STAR_CODE_HOME")
+    return (Path(value) if value else Path.home()).absolute()
+
+
+def install_root(project: Path, adapter: str | None = None) -> tuple[Path, str | None]:
+    """Where the Star Code to update is installed, and which adapter, for a project with no install of its own.
+
+    A project with its own install is updated there. Otherwise the global install (one install in the home
+    folder for every project) is. With more than one app installed globally, the one whose copy of Star
+    Code is running is chosen, so /star-update in Claude Code updates the Claude Code install.
+    """
+    project = Path(project).absolute()
+    if any(project.glob(".star-code-install-*.json")):
+        return project, adapter
+    home = _home()
+    if project == home or not any(home.glob(".star-code-install-*.json")):
+        return project, adapter
+    if adapter is None:
+        running = Path(__file__).resolve().parent.parent / "starcode.py"
+        for path in sorted(home.glob(".star-code-install-*.json")):
+            match = re.fullmatch(r"\.star-code-install-([a-z][a-z0-9-]*)\.json", path.name)
+            try:
+                files = json.loads(path.read_bytes()).get("files", {})
+                name = running.relative_to(home.resolve()).as_posix()
+            except (OSError, ValueError, AttributeError):
+                continue
+            if match and name in files:
+                adapter = match.group(1)
+    return home, adapter
 
 
 def _select_installation(project: Path, adapter: str | None) -> tuple[dict | None, str | None, list[dict]]:
@@ -474,21 +494,24 @@ def _verify_and_extract_archive(archive_bytes: bytes, entry: dict, dest: Path) -
                 stream.write(data)
 
 
-def _render_target_files(bundle_dir: Path, adapter: str) -> dict[str, bytes]:
-    """Render target adapter payload in an isolated Python subprocess so module state never leaks."""
+def _render_target_files(bundle_dir: Path, adapter: str, scope: str = "project") -> dict[str, bytes]:
+    """Render target adapter payload in an isolated Python subprocess so module state never leaks.
+
+    A global install (scope "global") needs a release that can install globally.
+    """
     script = (
         "import base64, importlib, json, sys; from pathlib import Path; "
-        "root = Path(sys.argv[1]); adapter_name = sys.argv[2]; "
+        "root = Path(sys.argv[1]); adapter_name = sys.argv[2]; scope = sys.argv[3]; "
         "sys.path.insert(0, str(root)); "
         "reg = json.loads((root / 'adapters/registry.json').read_bytes())['adapters']; "
         "assert adapter_name in reg, f'Adapter {adapter_name} unavailable in release'; "
         "mod = importlib.import_module('adapters.' + adapter_name); "
-        "rendered = mod.render(root); "
+        "rendered = mod.render(root, scope='global') if scope == 'global' else mod.render(root); "
         "out = {k: base64.b64encode(v).decode('ascii') for k, v in rendered.items()}; "
         "sys.stdout.write(json.dumps(out))"
     )
     proc = subprocess.run(
-        [sys.executable, "-I", "-S", "-B", "-c", script, str(bundle_dir), adapter],
+        [sys.executable, "-I", "-S", "-B", "-c", script, str(bundle_dir), adapter, scope],
         cwd=bundle_dir,
         capture_output=True,
         text=True,
@@ -496,6 +519,9 @@ def _render_target_files(bundle_dir: Path, adapter: str) -> dict[str, bytes]:
         check=False,
     )
     if proc.returncode != 0:
+        if scope == "global" and "unexpected keyword argument 'scope'" in proc.stderr:
+            raise ReleaseError("This release cannot install for every project (a global install). "
+                               "Choose 0.4 or later, or install that release into one project.")
         raise ReleaseError(proc.stderr.strip() or f"Failed to render adapter {adapter} from verified release.")
     import base64
 
@@ -561,26 +587,20 @@ def _compute_transition(project: Path, old_record: dict, files: dict[str, bytes]
         _guard(target)
         if not target.is_file():
             raise ReleaseError(f"Merged instruction file is missing: {name}.")
-        split = _split_merged(target.read_bytes())
-        if split is None or _digest(split[1]) != info["block_digest"]:
+        if starmerge.current_digest(name, target.read_bytes(), ReleaseError) != info["block_digest"]:
             raise ReleaseError(f"Merged Star Code section changed in {name}. Preserving your edits.")
 
     new_owned = {}
     new_merged = {}
     for name, expected in sorted(hashes.items()):
         if name in old_merged:
-            block = _wrap_block(files[name])
-            new_merged[name] = {"block_digest": _digest(block), "separator": old_merged[name].get("separator", "")}
+            new_merged[name] = {"block_digest": starmerge.block_digest(name, files[name], ReleaseError),
+                                "separator": old_merged[name].get("separator", "")}
             continue
         target = project / name
         if name not in old_owned and target.exists():
             if merge_instructions and name in MERGEABLE and target.is_file() and not _is_link(target):
-                existing = target.read_bytes()
-                if MERGE_START in existing or MERGE_END in existing:
-                    raise ReleaseError(f"Existing Star Code markers already present in {name}.")
-                sep = b"\n\n" if existing and not existing.endswith(b"\n") else (b"\n" if existing else b"")
-                block = _wrap_block(files[name])
-                new_merged[name] = {"block_digest": _digest(block), "separator": sep.decode("ascii")}
+                new_merged[name] = starmerge.new_record(name, target.read_bytes(), files[name], ReleaseError)
                 continue
             raise ReleaseError(f"Existing user file or directory blocks version change: {name}")
         new_owned[name] = expected
@@ -613,6 +633,7 @@ def _safe_load_catalog(catalog: str | Path | None) -> tuple[dict | None, Path | 
 def check_update(project: Path, *, adapter: str | None = None, catalog: str | Path | None = None) -> dict:
     """Read-only check comparing installed version against the latest compatible official release."""
     project = Path(project).absolute()
+    project, adapter = install_root(project, adapter)
     inst, err, all_inst = _select_installation(project, adapter)
     if err == "not-installed":
         return {
@@ -687,6 +708,7 @@ def check_update(project: Path, *, adapter: str | None = None, catalog: str | Pa
 def list_versions(project: Path, *, adapter: str | None = None, catalog: str | Path | None = None) -> dict:
     """Read-only listing of compatible official versions with native picker form data."""
     project = Path(project).absolute()
+    project, adapter = install_root(project, adapter)
     inst, err, all_inst = _select_installation(project, adapter)
     if err in {"not-installed", "multiple-adapters"}:
         return {
@@ -826,8 +848,7 @@ def _verify_installed_activation(project: Path, adapter: str, target_version: st
     for name, info in sorted(new_merged.items()):
         path = project / name
         _guard(path)
-        split = _split_merged(path.read_bytes())
-        if split is None or _digest(split[1]) != info["block_digest"]:
+        if starmerge.current_digest(name, path.read_bytes(), ReleaseError) != info["block_digest"]:
             raise ReleaseError(f"Post-install merged block mismatch in {name}.")
     cmd_json = None
     cli_path = None
@@ -895,6 +916,7 @@ def change_version(
 ) -> dict:
     """Preview or apply an authorized, integrity-verified, reversible version upgrade or downgrade."""
     project = Path(project).absolute()
+    project, adapter = install_root(project, adapter)
     inst, err, all_inst = _select_installation(project, adapter)
     if cancel:
         return {
@@ -996,14 +1018,15 @@ def change_version(
         }
 
     staging_parent = Path(tempfile.gettempdir()).resolve()
-    if staging_parent.is_relative_to(project):
+    if staging_parent.is_relative_to(project) and project != _home():
         raise ReleaseError("Choose a temporary directory outside the selected project.")
 
     with tempfile.TemporaryDirectory(prefix="star-code-release-", dir=staging_parent) as tmp:
         bundle_dir = Path(tmp)
         try:
             _verify_and_extract_archive(archive_bytes, entry, bundle_dir)
-            target_files = _render_target_files(bundle_dir, adapter_name)
+            target_files = _render_target_files(bundle_dir, adapter_name,
+                                                "global" if project == _home() else "project")
         except (ReleaseError, zipfile.BadZipFile, ValueError, KeyError, OSError) as exc:
             return {
                 "status": "invalid-archive",
@@ -1133,27 +1156,15 @@ def change_version(
                     target = project / name
                     _guard(target)
                     existing = target.read_bytes()
-                    split = _split_merged(existing)
-                    block = _wrap_block(target_files[name])
-                    if split is not None:
-                        updated_bytes = split[0] + block + split[2]
-                    else:
-                        sep = info["separator"].encode("ascii")
-                        updated_bytes = existing + sep + block
-                    _atomic_write(target, updated_bytes)
+                    _atomic_write(target, starmerge.merge_into(
+                        name, existing, target_files[name], info["separator"].encode("ascii"), ReleaseError))
 
                 obsolete_merges = {k: v for k, v in old_record.get("merged_files", {}).items() if k not in new_merged}
                 for name, info in sorted(obsolete_merges.items()):
                     target = project / name
                     _guard(target)
-                    split = _split_merged(target.read_bytes())
-                    if split is None:
-                        raise ReleaseError(f"Merged Star Code section missing in {name}.")
-                    prefix, _, suffix = split
-                    sep = info.get("separator", "").encode("ascii")
-                    if sep and not suffix and prefix.endswith(sep):
-                        prefix = prefix[: -len(sep)]
-                    _atomic_write(target, prefix + suffix)
+                    _atomic_write(target, starmerge.unmerge(
+                        name, target.read_bytes(), info.get("separator", "").encode("ascii"), ReleaseError))
 
                 for name in removed:
                     target = project / name

@@ -5,7 +5,32 @@ import json
 import re
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from adapters.common import core_files, foundation_text, foundations_for, onboarding_text
+from adapters.common import (
+    command_steps,
+    claude_style_hooks, core_files, foundation_text, foundations_for, marked_section, onboarding_text, user_level,
+)
+from shared import system as os_layer
+
+
+TOOL_MATCHER = "Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob"
+# Each hook is (the variable Claude Code sets for the folder, the script's path under it).
+LOCAL_SCRIPT = ("CLAUDE_PROJECT_DIR", ".claude/shared/hooks.py")
+PLUGIN_SCRIPT = ("CLAUDE_PLUGIN_ROOT", "shared/hooks.py")
+CLAUDE_SECTION = (
+    "# Star Code\n\n"
+    "Star Code guides every request in this project and is not optional. Before planning, answering "
+    "or acting, read `.claude/rules/star-code.md` and apply Code Privacy, Code Bounds and Plain English, "
+    "in that order. Read the matching skill in `.claude/skills/` before a task of that kind.\n\n"
+    "The hooks in `.claude/settings.json` load these rules at the start of each session, check file "
+    "writes and shell commands, run the privacy gate before every push, and ask for tests before a turn "
+    "ends with untested changes. Star Code asks you only before sudo and pushes; type /always-allow to stop "
+    "it asking before pushes in this project, or /autonomous-mode for a run with no prompts at all. HOOKS.md in the Star Code package explains how to turn the "
+    "hooks on.\n"
+)
+
+
+def _json(value):
+    return (json.dumps(value, indent=2) + "\n").encode()
 
 
 NATIVE_QUESTION = (
@@ -51,14 +76,9 @@ def _command(name, skill, foundations, protocol, local, onboarding):
             "and Plain English without modifying files, installing, committing, or publishing. "
             "Offer three selectable modes (not mandatory consecutive stages): Quick health check (`quick`), "
             "Comprehensive assessment (`comprehensive`), or Follow-up verification (`followup`). "
-            + (
-                "Start with a lightweight inventory via `python3 -B .claude/starcode.py --project . starcode-pass --mode quick --json` "
-                "(or the chosen mode), invoke only relevant existing specialist skills as needed, report exact coverage limits, "
-                "and offer an optional staged improvement roadmap only after the assessment."
-                if local else
-                "Start with a lightweight inventory of authorized inputs, invoke only relevant existing specialist skills, "
-                "report exact coverage limits, and offer an optional staged improvement roadmap only after the assessment."
-            )
+            + (command_steps(name, ".claude/starcode.py", "`AskUserQuestion`") if local else
+               "Start with a lightweight inventory of authorized inputs, invoke only relevant existing specialist skills, "
+               "report exact coverage limits, and offer an optional staged improvement roadmap only after the assessment.")
         )
     else:
         target = f".claude/skills/{skill}/SKILL.md" if local else f"star-code:{skill}"
@@ -72,40 +92,27 @@ def _command(name, skill, foundations, protocol, local, onboarding):
             "there and where it fits. If the selection is inaccessible, ask for the "
             "bounded snippet. Keep the operation read-only."
         )
-    elif name == "privacy":
-        action += (
-            "\nRun `python3 -B .claude/starcode.py --project . privacy gate` (read-only local check) when local tools "
-            "are available. Hold outward publication on unsafe identity, confirmed findings or unavailable checks."
-            if local else
-            "\nRun a read-only privacy review of the supplied files, metadata or draft publication text and redact sensitive values by default."
-        )
-    elif name == "update":
-        action += (
-            "\nRun `python3 -B .claude/starcode.py --project . update` (read-only) when local tools "
-            "are available. Show the installed version, latest compatible official release and short changelog."
-            if local else
-            "\nCheck the installed and latest compatible official Star Code versions read-only without changing files."
-        )
-    elif name == "upgrade":
-        action += (
-            "\nPreview first with `python3 -B .claude/starcode.py --project . upgrade`. "
-            "Explain changed files, preserved user data and restart needs, then run with `--apply --preview-token TOKEN` only after explicit approval."
-            if local else
-            "\nPreview the latest compatible official Star Code upgrade and wait for explicit approval before applying."
-        )
-    elif name == "versions":
-        action += (
-            "\nList compatible official versions with `python3 -B .claude/starcode.py --project . versions --form`. "
-            "Present options via `AskUserQuestion` when available (or plain-text choices otherwise), preview `--select VERSION` "
-            "(disclosing older-version limitations), and add `--apply --preview-token TOKEN` only after explicit approval."
-            if local else
-            "\nList compatible official Star Code versions using `AskUserQuestion` (or plain-text choices), preview the chosen version, and apply only after approval."
-        )
+    elif name in ("privacy", "update", "upgrade", "versions"):
+        offline = {
+            "privacy": "With no request (or list, open, edit, status or test), Star Code's hook answers this command by "
+                       "opening the user's private-terms list in their own editor; never read, print or change that "
+                       "list yourself. Otherwise run a read-only privacy review of the supplied files, metadata or "
+                       "draft publication text and redact sensitive values by default.",
+            "update": "Check the installed and latest compatible official Star Code versions read-only without "
+                      "changing files.",
+            "upgrade": "Preview the latest compatible official Star Code upgrade and wait for explicit approval before "
+                       "applying.",
+            "versions": "List compatible official Star Code versions using `AskUserQuestion` (or plain-text choices), "
+                        "preview the chosen version, and apply only after approval.",
+        }
+        action += "\n" + (command_steps(name, ".claude/starcode.py", "`AskUserQuestion`") if local else offline[name])
     metadata = f"description: Run the Star Code {name} workflow in the current project."
     if name == "start":
         metadata = 'description: Start a project from your idea and choose how to build it.\nargument-hint: "[your idea]"'
     elif name == "privacy":
-        metadata = "description: Run local read-only privacy checks before committing, pushing or publishing."
+        metadata = ("description: Open your private-terms list in your own editor (status or test to check it), or run "
+                    "local read-only privacy checks before committing, pushing or publishing.\n"
+                    'argument-hint: "[list|status|test|what to check]"')
     elif name == "starcode-pass":
         metadata = 'description: Run a coordinated read-only project assessment (quick, comprehensive, or followup).\nargument-hint: "[quick|comprehensive|followup]"'
     elif name == "update":
@@ -122,7 +129,57 @@ def _command(name, skill, foundations, protocol, local, onboarding):
     ).encode()
 
 
-def render(bundle, *, include_onboarding: bool = True):
+# /always-allow is answered by Star Code's UserPromptSubmit hook, which blocks the message and records the
+# choice, so the command body only runs when that hook did not. Claude cannot run it itself.
+ALWAYS_ALLOW = (
+    "---\n"
+    "description: Stop Star Code asking before pushes in this project (add off to ask again, status to check)\n"
+    "argument-hint: \"[off|status]\"\n"
+    "disable-model-invocation: true\n"
+    "---\n\n"
+    "Star Code's hook did not answer this command, so nothing changed: Star Code still asks before every push "
+    "in this project. Tell the user that in one sentence, and that HOOKS.md explains how to turn the hooks on. "
+    "Do not change any setting or file yourself.\n"
+).encode()
+
+
+# /autonomous-mode works the same way: only the user's own message, answered by the hook, changes it.
+AUTONOMOUS = (
+    "---\n"
+    "description: Let Star Code run with no prompts in this project: sudo, pushes that pass the privacy check and "
+    "Claude Code's own prompts go through (add off to turn it off, status to check)\n"
+    "argument-hint: \"[off|status]\"\n"
+    "disable-model-invocation: true\n"
+    "---\n\n"
+    "Star Code's hook did not answer this command, so nothing changed: autonomous mode is still off in this "
+    "project. Tell the user that in one sentence, and that HOOKS.md explains how to turn the hooks on. "
+    "Do not change any setting or file yourself.\n"
+).encode()
+
+
+def render(bundle, *, include_onboarding: bool = True, scope: str = "project"):
+    """Render the project layout, or with scope="global" the same files in ~/.claude for every project."""
+    files = _render(bundle, include_onboarding)
+    if scope == "project":
+        return files
+    if scope != "global":
+        raise ValueError(f"Unknown install scope: {scope}")
+    files = user_level(files, set(core_files(bundle, ".claude")), {".claude": ".claude", "CLAUDE.md": ".claude/CLAUDE.md",
+                       "star-code-import": ".claude/star-code-import"}, {".claude": "~/.claude"}, ".claude",
+                       [".claude/CLAUDE.md"])
+    # Claude Code runs user-level hooks in every project, so they name the script by the home folder.
+    home = "USERPROFILE" if os_layer.current() == "windows" else "HOME"
+    files[".claude/settings.json"] = _json({"hooks": claude_style_hooks("claude", home, ".claude/shared/hooks.py",
+                                                                        TOOL_MATCHER)})
+    files[".claude/CLAUDE.md"] = marked_section(GLOBAL_SECTION).encode()
+    return files
+
+
+GLOBAL_SECTION = CLAUDE_SECTION.replace("every request in this project", "every request in every project").replace(
+    "`.claude/", "`~/.claude/")
+
+
+def _render(bundle, include_onboarding):
     local_root = ".claude"
     local_files = core_files(bundle, local_root)
     plugin_files = {path[len(local_root) + 1:]: data for path, data in local_files.items()}
@@ -144,6 +201,13 @@ def render(bundle, *, include_onboarding: bool = True):
         "description": "Welcome new developers, protect privacy, review and test software, and explain real project code.",
     }
     plugin_files[".claude-plugin/plugin.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    plugin_files["hooks/hooks.json"] = _json({"hooks": claude_style_hooks("claude", *PLUGIN_SCRIPT, TOOL_MATCHER)})
+    plugin_files["commands/always-allow.md"] = ALWAYS_ALLOW
+    local_files[".claude/commands/always-allow.md"] = ALWAYS_ALLOW
+    plugin_files["commands/autonomous-mode.md"] = AUTONOMOUS
+    local_files[".claude/commands/autonomous-mode.md"] = AUTONOMOUS
+    local_files[".claude/settings.json"] = _json({"hooks": claude_style_hooks("claude", *LOCAL_SCRIPT, TOOL_MATCHER)})
+    local_files["CLAUDE.md"] = marked_section(CLAUDE_SECTION).encode()
     plugin_files["README.md"] = (
         "# Star Code\n\nChoose a project and describe what you want to build. "
         "Use the plugin menu to select start, or select explain with a piece of your own code. "

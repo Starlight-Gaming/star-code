@@ -1,10 +1,15 @@
 import io
 import json
+import os
 from pathlib import Path
 import unittest
 from zipfile import ZipFile
 
 from adapters.claude import render
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
+PLATFORM = "claude"  # this module is this platform's own tests
 
 
 class ClaudeAdapterTests(unittest.TestCase):
@@ -34,7 +39,16 @@ class ClaudeAdapterTests(unittest.TestCase):
                     self.assertEqual(archive.read(path), (self.root / path).read_bytes())
                     self.assertEqual(archive.read(path), self.files[f".claude/{path}"])
                     self.assertIn(f"star-code:{skill}".encode(), command)
-            self.assertFalse(any(key.startswith(("bin/", "hooks/")) for key in archive.namelist()))
+            self.assertFalse(any(key.startswith("bin/") for key in archive.namelist()))
+            plugin_hooks = json.loads(archive.read("hooks/hooks.json"))["hooks"]
+            self.assertEqual(set(plugin_hooks), {"SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "PermissionRequest"})
+            for groups in plugin_hooks.values():
+                command = groups[0]["hooks"][0]["command"]
+                # Written for this system: sh on macOS and Linux, PowerShell on Windows.
+                expected = ('"$env:CLAUDE_PLUGIN_ROOT/shared/hooks.py"' if os.name == "nt"
+                            else "${CLAUDE_PLUGIN_ROOT}/shared/hooks.py")
+                self.assertIn(expected, command)
+            self.assertIn("shared/hooks.py", archive.namelist())
             self.assertEqual(self.files["star-code-import/star-code.zip"],
                              render(self.root)["star-code-import/star-code.zip"])
 
@@ -95,3 +109,5 @@ class ClaudeAdapterTests(unittest.TestCase):
         for text in (local, account):
             for schema in ("scope", "evidence", "handoff"):
                 self.assertNotIn(f"]({schema}.schema.json)", text)
+
+load_tests = platforms.load_tests

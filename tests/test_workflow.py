@@ -8,6 +8,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -479,6 +481,7 @@ class WorkflowTests(unittest.TestCase):
                            incident_assessment=True, supervised=True, satisfied=["sandboxed"]),
         )
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

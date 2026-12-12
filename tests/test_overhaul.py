@@ -15,6 +15,8 @@ import install
 import pack
 import starcode
 from shared.workflow import run as wf_run
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -142,7 +144,7 @@ class StackAndPrivacyTests(unittest.TestCase):
         ]
         for idx, tok in enumerate(synthetic_tokens):
             f = self.project / f"cfg_{idx}.py"
-            f.write_text(f"safe_line = 1\nTOKEN = '{tok}'\n", encoding="utf-8")
+            f.write_bytes(f"safe_line = 1\nTOKEN = '{tok}'\n".encode("utf-8"))
             # Safe line works cleanly.
             self.assertEqual(starcode.source_selection(self.project, f.name, 1, 1), b"safe_line = 1\n")
             # Line with synthetic token is refused.
@@ -156,6 +158,7 @@ class InstallerUpgradeAndMergeTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.project = Path(self.tmp.name)
 
+    @platforms.only("opencode")
     def test_upgrade_and_cross_bundle_uninstall_with_merged_agents_md(self):
         original_agents = b"# Existing Project Rules\nKeep this untouched."
         (self.project / "AGENTS.md").write_bytes(original_agents)
@@ -214,7 +217,7 @@ class InstallerUpgradeAndMergeTests(unittest.TestCase):
 
     def test_all_adapters_install_upgrade_uninstall_roundtrip(self):
         registry = json.loads((ROOT / "adapters/registry.json").read_bytes())["adapters"]
-        for adapter in registry:
+        for adapter in (name for name in registry if name in platforms.adapters()):
             with self.subTest(adapter=adapter):
                 proj = self.project / adapter
                 proj.mkdir()
@@ -313,6 +316,7 @@ class WorkflowCliAndAuditTests(unittest.TestCase):
         claude_inst = json.loads(_run_cli(installed, "audit", "instructions").stdout)
         self.assertEqual(claude_inst["broken_references"], [])
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

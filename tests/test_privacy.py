@@ -23,6 +23,8 @@ import install
 import pack
 import starcode
 from shared import authority, privacy, releases, workflow
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -609,7 +611,7 @@ class ThreeFoundationParityTests(unittest.TestCase):
             "manual": "star-code/START.md",
         }
         for include_onboarding in (True, False):
-            for adapter, target in startup_targets.items():
+            for adapter, target in ((n, t) for n, t in startup_targets.items() if n in platforms.adapters()):
                 with self.subTest(adapter=adapter, include_onboarding=include_onboarding):
                     files = importlib.import_module("adapters." + adapter).render(
                         ROOT, include_onboarding=include_onboarding
@@ -959,10 +961,16 @@ class DefaultMapsAndTransparencyAuditTests(unittest.TestCase):
             ".github/workflows/pages.yml",
         ):
             self.assertIn(rel, code_map)
-            self.assertTrue((ROOT / rel).is_file())
+            if not platforms.RELEASE_PACKAGE or not rel.startswith(("tools/", ".github/")):
+                self.assertTrue((ROOT / rel).is_file(), rel)
 
-        # Self-scan Star Code's own files and Git history (skipping tests/ temp dirs via scope/files)
-        self_rep = privacy.gate_publication(ROOT, check_files=True, check_git=True)
+        # Self-scan Star Code's own files and Git history (skipping tests/ temp dirs via scope/files).
+        # A fresh clone may have no git name or email set; give the check a synthetic safe one for this run
+        # only (git's own GIT_CONFIG_* variables), so the scan tests the files and history, not this machine.
+        identity = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "Star Code",
+                    "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": "noreply@local"}
+        with mock.patch.dict(os.environ, identity):
+            self_rep = privacy.gate_publication(ROOT, check_files=True, check_git=True)
         self.assertEqual(self_rep["confirmed"], [], f"Self-scan confirmed hits: {self_rep['confirmed']}")
         self.assertEqual(self_rep["suspected"], [], f"Self-scan suspected hits: {self_rep['suspected']}")
         self.assertEqual(self_rep["decision"], "allowed")
@@ -996,6 +1004,7 @@ class DefaultMapsAndTransparencyAuditTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("Code Privacy incident" in r for r in reasons))
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

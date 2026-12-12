@@ -1,35 +1,43 @@
-# Installation and compatibility
+# Setups and what has been checked
 
-Select a guide for the surface you actually use. An enabled plugin, a discovered skill, a startup instruction in a captured prompt, and a real assistant following that instruction are four different observations.
+## What this is
 
-| Launch environment | Project setup | Ordinary requests | Onboarding and invocation |
+This page lists Star Code's setup for each coding agent (each one is called an **adapter**), how each one loads Star Code, and what has and hasn't been checked in a real session. To install, use the install guide for your coding agent: [Claude Code](../CLAUDE-INSTALL.md), [Codex](../CHATGPT-INSTALL.md), [Google Antigravity](../ANTIGRAVITY-INSTALL.md) or [OpenCode](../OPENCODE-INSTALL.md). This page is the background: how each setup works and the evidence behind it.
+
+Keep four things apart when you check a setup: a plugin being turned on, a skill being found, a startup instruction appearing in the prompt the coding agent sends, and a real assistant following that instruction. Each is a separate observation.
+
+## The setups
+
+| Coding agent | What gets installed | How ordinary requests get Star Code's rules | Starting a project and running commands |
 | --- | --- | --- | --- |
-| [Google Antigravity](ANTIGRAVITY.md) | Local agent plugin with skills, rule and dispatcher | Project plugin rule | Selectable questions where available, text fallback. Use `/star-code start`. |
-| [Claude Desktop](CLAUDE.md) | Local skills, project commands and rule in Code. Optional plugin ZIP for supported account surfaces | Project rule in local Code. Set project instructions on other surfaces | Use `/star-start` locally, namespaced commands in the imported plugin, or plain text. |
-| [ChatGPT Desktop](CHATGPT.md) | Project marketplace and portable plugin in its coding integration. Manual project context for ordinary chat | Project instructions in Codex. Configure project instructions for Chat/Work as described in the guide | Describe your idea in the project. The plugin also supplies a start prompt and a setup skill. |
-| [OpenCode](OPENCODE.md) | Project skills, prompt commands and startup instructions | Project instructions load through its native rules system | `/star-start` where custom commands are available. Selectable questions or text. |
-| Portable manual import | `install.py install manual PROJECT` creates a project-local `star-code/` folder and guide | Add the generated foundation paragraph to persistent project instructions, or provide it at the start of each conversation | Describe your idea or say “Use Star Code start.” Supply Cross-Code and its needed references for onboarding. |
+| [Google Antigravity](ANTIGRAVITY.md) | A plugin with skills, a rules file, a command router and hooks | The plugin's always-on rules file | Selectable questions where Antigravity offers them, otherwise text. Use `/star-code start`. |
+| [Claude Code and Claude desktop](CLAUDE.md) | Skills, commands, an always-on rule and hooks. An optional plugin archive for Claude desktop's Chat and Cowork | The always-on rule in Claude Code. Project instructions you add yourself in Chat and Cowork | `/star-start` in Claude Code, `/star-code:start` in the uploaded plugin, or plain text. |
+| [ChatGPT desktop and Codex](CHATGPT.md) | A plugin with skills and hooks, listed in your plugin list, and a section in `AGENTS.md`. Project instructions you add yourself for ordinary ChatGPT chat | The `AGENTS.md` section in Codex. Project instructions in ChatGPT, as the guide describes | Describe your idea in the project. The plugin also has a start prompt and a setup skill. |
+| [OpenCode](OPENCODE.md) | Skills, commands, a hook plugin and a section in `AGENTS.md` | The `AGENTS.md` section, through OpenCode's own rules | `/star-start` where custom commands are available. Selectable questions or text. |
+| Manual import, for any other app | `install.py install manual PROJECT` creates a `star-code/` folder and a guide in the project | Add the generated foundation paragraph to your app's project instructions, or paste it at the start of each conversation | Describe your idea, or say "Use Star Code start." Supply Cross-Code and the references it needs for onboarding. |
 
-Each platform guide identifies the official documentation, the native and synthetic checks, and the operations that still require a live desktop session. Project-local installation can conflict with an existing instructions file. Preview first. The manual path lets you add only the foundation paragraph yourself while preserving existing instructions.
+Every setup in this table except the manual import makes a **global install** by default (into that coding agent's folders in your home folder, for every project), or a **per-project install** when you name a project folder. Each guide has the details.
 
-## First-project onboarding in 0.1.0-beta.2
+Each guide names the official documentation it was checked against, the checks run with the real app and with made-up data, and what still needs a live desktop session. Run `install.py preview` first: it lists every file before anything is written. Where an instruction file already exists, Star Code adds a marked section and leaves the rest alone. The manual setup lets you add only the foundation paragraph yourself.
 
-Each signed-in trial started with the same ordinary request for a Python bird journal from someone who had never coded. Each app asked where the journal should run and reused the two choices already supplied. The tester chose a browser and explicitly allowed the project to remember those choices.
+## First-project onboarding, checked in 0.1.0-beta.2
 
-| Surface | What the tester observed |
+Each signed-in trial started with the same ordinary request: a Python bird journal, from someone who had never coded. Each app asked where the journal should run and reused the two choices already given. The tester chose a browser and explicitly allowed the project to remember those choices.
+
+| Coding agent | What the tester saw |
 | --- | --- |
-| Antigravity App | The window showed the beginner welcome and selectable platform options. The tester selected Web and submitted the form. A fresh conversation recalled all four saved details. |
-| Claude Desktop Code | The revised first question displayed the exact welcome, an introduction to explaining code, and clickable platform choices. The tester selected the browser option and submitted a separate save confirmation. A fresh conversation recalled all four saved details. |
-| ChatGPT Desktop, Codex view | A signed-in chat successfully opened the native question request. The tester answered by text. A fresh chat recalled the goal, web platform, experience and Python. The protected desktop window prevented direct visual inspection. |
-| OpenCode Desktop | The signed-in desktop service accepted the browser choice and separate save confirmation through native forms. The desktop window displayed both answered cards. A separate on-screen trial accepted a browser selection using radio buttons and Submit. A fresh session read the saved profile and recalled all four details. |
+| Antigravity app | The beginner welcome and selectable platform options. The tester picked Web and submitted the form. A new conversation remembered all four saved details. |
+| Claude desktop, Code tab | The revised first question showed the exact welcome, an introduction to explaining code, and clickable platform choices. The tester picked the browser option and confirmed the save separately. A new conversation remembered all four saved details. |
+| ChatGPT desktop, Codex view | A signed-in chat opened the built-in question form. The tester answered in text. A new chat remembered the goal, web platform, experience and Python. The protected desktop window could not be inspected directly. |
+| OpenCode desktop | The signed-in desktop service accepted the browser choice and a separate save confirmation through its built-in forms. The desktop window showed both answered cards. A separate on-screen trial accepted a browser choice with radio buttons and Submit. A new session read the saved profile and remembered all four details. |
 
-The choices appear after the first project idea. A quick code question can go straight to its answer. The four host guides document earlier checks of skill loading, command discovery and removal, plus limits for other surfaces such as cloud chat. The portable suite also checks dismissed or skipped questions, existing projects and project-local storage.
+The choices appear after the first project idea. A quick code question goes straight to its answer. The four guides also describe earlier checks of skill loading, command discovery and removal, and the limits on other surfaces such as cloud chat. The portable tests also cover dismissed or skipped questions, existing projects and saving inside the project.
 
-## Add an environment
+## Add a new coding agent
 
-1. Verify its documented skill discovery, startup instructions, commands, project scope and removal. Record which surface each feature belongs to. Check selectable questions, file reads, approvals, subprocesses, networking and worker support separately.
-2. Create one module in `adapters/` implementing `render(bundle: pathlib.Path, *, include_onboarding: bool = True) -> dict[str, bytes]`. Return deterministic project-relative files with exact bytes. Rendering only reads the package. Use `adapters/common.py` for canonical sources and all three foundation instructions (`code-privacy` first, then `code-bounds` and `plain-english`, including in `--foundations-only` mode). Obtain the seventeen logical routes from `shared/commands.json`. Keep integration-only names inside the adapter and its guide.
-3. Register the module in `adapters/registry.json`, add a guide and a synthetic format test, and update `package-files.json`. The project installer owns collisions, file receipts and removal. An account-side import or project-instructions edit is a separate action.
-4. Test a fresh disposable project, an ordinary request without command syntax, a direct skill, onboarding, an explain request, then uninstall and start a fresh session. Record actual prompt input and user-visible behavior separately. If the host cannot guarantee default loading, disclose its limitation and provide manual instructions.
+1. Check its documented skill discovery, startup instructions, commands, project scope and removal. Record which part of the app each feature belongs to. Check selectable questions, file reads, approvals, running programs, networking and helper agents separately.
+2. Create one module in `adapters/` with `render(bundle: pathlib.Path, *, include_onboarding: bool = True) -> dict[str, bytes]`. It returns the same files, byte for byte, every time, with paths relative to the install folder. Rendering only reads the package. Use `adapters/common.py` for the shared sources and all three foundation instructions (`code-privacy` first, then `code-bounds` and `plain-english`, also in `--foundations-only` mode). Take the seventeen commands from `shared/commands.json`. Keep names that only this coding agent uses inside the adapter and its guide.
+3. Register the module in `adapters/registry.json`, add a guide and a format test that uses made-up data, and update `package-files.json`. The installer handles collisions, file receipts and removal. Uploading to an account, or editing an app's project instructions, is a separate step.
+4. Test in a new throwaway project: an ordinary request without command syntax, a direct skill, onboarding, an explain request, then uninstall and start a new session. Record what was actually sent to the model and what the user saw, separately. If the app cannot be relied on to load Star Code by default, say so and give manual instructions.
 
-When several integrations share a directory, removing its creator before the other integration can leave an empty parent. A pending operation interrupted before it wrote an ownership record is preserved for inspection. The installer reports these cases rather than assuming an existing directory is disposable.
+When two setups share a folder, removing the one that created it first can leave an empty parent folder. An install interrupted before it wrote its ownership record is kept for you to inspect. The installer reports these cases instead of assuming a folder is safe to delete.

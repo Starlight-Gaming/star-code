@@ -1,14 +1,14 @@
 {
   "format": 1,
   "package": {
-    "version": "v0.4-experimental",
+    "version": "v0.4",
     "url": "https://starlight-gaming.github.io/star-code/experimental/star-code-beta.zip",
-    "sha256": "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c",
-    "bytes": 297190
+    "sha256": "637ec85ff95b4d3677d7ff19109ad186cdeedee09b3909931660c2d7cd378938",
+    "bytes": 577834
   },
   "helper": {
     "url": "https://starlight-gaming.github.io/star-code/experimental/install-star-code.py",
-    "sha256": "140af7d465286324547c2cdedfbe3a2b1abe59e50cce6351d0145c5f87a67cad"
+    "sha256": "be127a1fca701f65f07ef658b7c5475ffc54020a4b218712da14c792eda0b0cd"
   },
   "adapters": {
     "antigravity": "Google Antigravity",
@@ -16,13 +16,95 @@
     "chatgpt": "ChatGPT Desktop with its supported Codex coding integration, or Codex",
     "opencode": "OpenCode"
   },
+  "detect": {
+    "antigravity": {
+      "markers": [
+        "ANTIGRAVITY_AGENT",
+        "ANTIGRAVITY_PROJECT_ID"
+      ],
+      "folders": [
+        "~/.gemini/config",
+        "~/.antigravity"
+      ],
+      "commands": [
+        "antigravity",
+        "agy"
+      ]
+    },
+    "claude": {
+      "markers": [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID"
+      ],
+      "folders": [
+        "~/.claude"
+      ],
+      "commands": [
+        "claude"
+      ]
+    },
+    "chatgpt": {
+      "markers": [
+        "CODEX_THREAD_ID",
+        "CODEX_SANDBOX",
+        "CODEX_CI"
+      ],
+      "folders": [
+        "~/.codex"
+      ],
+      "commands": [
+        "codex"
+      ]
+    },
+    "opencode": {
+      "markers": [
+        "OPENCODE",
+        "OPENCODE_PID",
+        "OPENCODE_BIN_PATH",
+        "OPENCODE_SERVER",
+        "OPENCODE_CLIENT"
+      ],
+      "folders": [
+        "~/.config/opencode"
+      ],
+      "commands": [
+        "opencode"
+      ]
+    }
+  },
+  "systems": {
+    "macOS": {
+      "check": "uname -s",
+      "says": "Darwin",
+      "launcher": "macos_linux",
+      "guide": "MAC.md"
+    },
+    "Linux": {
+      "check": "uname -s",
+      "says": "Linux",
+      "launcher": "macos_linux",
+      "guide": "LINUX.md"
+    },
+    "Windows": {
+      "check": "$env:OS",
+      "says": "Windows_NT",
+      "launcher": "windows",
+      "guide": "WINDOWS.md"
+    }
+  },
   "instructions": [
-    "Use the current coding environment and its selected local project folder. Choose the matching adapter ID from adapters. Ask for the project folder or host only if it is genuinely unclear.",
-    "This setup needs Python 3.9 or newer, permission to fetch the official helper and package, and permission to add files to this project. Use the host's normal approval controls. Leave global configuration and other projects alone.",
-    "Decode the single command string, including its line breaks. Replace only its leading PYTHON token with the appropriate launcher and its final ADAPTER token with the chosen lowercase ID. Run it from the root of the selected project in a POSIX shell or PowerShell. If the platform launcher is unavailable, use the fallback launcher only after confirming it runs Python 3.9 or newer.",
-    "Use the command as given for installation. Only for a requested preview, append --preview-only. If an approved local copy of this exact beta ZIP is available, append --archive followed by its path as one argument. Prefer an argument list when passing paths. The helper verifies the ZIP's size and SHA-256 before use.",
+    "This is DACI (say it Dacky), the one way any AI installs Star Code: Detect, Announce, Clean, Install, always in that order. You only detect the app and the system and choose the adapter. The pinned helper and the release's install.py make every change. Never improvise a step, edit files yourself, or skip a step.",
+    "D, Detect. Before fetching anything, find the app you are running in from real evidence, using the detect table: the markers it sets for the commands it runs (the strongest evidence), its settings folder in the home folder, and its command (run it with --version if it is there). Find the system with one command: uname -s on macOS and Linux (Darwin means macOS), or $env:OS in PowerShell (Windows_NT means Windows), and use the systems table for the launcher. Claude Desktop's Code tab is claude, and ChatGPT Desktop's Codex is chatgpt. If the evidence disagrees or is unclear, stop, tell the person what you found, and ask which app. Do not guess.",
+    "A, Announce. Before anything else, say in one line which app and system you are installing for, for example: Installing for Codex on Linux. The helper's report opens with the same announce line. If it differs from yours, stop and say so.",
+    "Star Code installs globally by default: once, into that app's own folders in the user's home folder (Claude Code in ~/.claude, Codex in ~/.codex and the personal plugin marketplace, OpenCode in ~/.config/opencode, Antigravity in ~/.gemini/config/plugins), so every project gets it. Do not ask which project to use for a global install.",
+    "This setup needs Python 3.9 or newer, permission to fetch the official helper and package, and permission to add files to those user-level folders (or, for a per-project install, to this project). Use the host's normal approval controls. Change nothing outside the folders the helper names.",
+    "Decode the single command string, including its line breaks. Replace only its leading PYTHON token with the appropriate launcher and its final ADAPTER token with the chosen lowercase ID. Run it in a POSIX shell or PowerShell, from the project's root for a per-project install. If the platform launcher is unavailable, use the fallback launcher only after confirming it runs Python 3.9 or newer.",
+    "Use the command as given for a global installation. Only when the user asks for Star Code in one project, run it from that project's root and append --project. Only for a requested preview, append --preview-only. If an approved local copy of this exact beta ZIP is available, append --archive followed by its path as one argument. Prefer an argument list when passing paths. The helper verifies the ZIP's size and SHA-256 before use.",
     "The command downloads one helper into a unique temporary directory outside the project, verifies its pinned SHA-256 before running it, and cleans up after success or failure. It rejects redirects. Preserve the pins and verification checks.",
-    "Report the helper's actual result. A conflict, denied permission or missing prerequisite leaves the installation unconfirmed. Do not overwrite conflicting files. A fresh project chat may be needed to load installed instructions. File installation alone does not prove the app has activated them.",
+    "If the helper stops because this runs inside another app than the one you chose, nothing was changed. Run it again for the app it names. Add --for-another-app only when the person asked, in their own words, to install for a different app than the one you are running in.",
+    "C, Clean. Every install is a clean one: the helper finds what an earlier Star Code of any version left for this app, and settings, rules, instruction-file sections and other tools' hooks that overlap or clash with Star Code. If the helper reports waiting for your yes, it has changed nothing. Show the user its needs_your_yes list and its ask with the host's yes or no question control (AskUserQuestion in Claude, request_user_input in Codex, ask_question in Antigravity, the question tool in OpenCode), or a plain yes or no question where there is none. Only after a yes, run the same command again with --approve followed by its approval code. Everything it removes is backed up first and can be put back. After a no, change nothing. This is the only question the installation asks.",
+    "I, Install. The helper then installs Star Code cleanly the way that app needs on that system. When it has finished, open your report with its welcome line, Welcome to Star Code. If the report has a welcome_screen (only after the first install for that app), show it next, exactly as given and as plain text. Then report its actual result in plain words: its result sentence, then its next step, then the private-terms steps. Leave out checksums, byte counts, file names, download names and file lists unless the user asks for them, and use no words such as verified, unverified or activation. A conflict, denied permission or missing prerequisite means it did not install: say so plainly. Do not overwrite conflicting files. Give the next step in the helper's own words: the app loads Star Code only after the user quits it fully and opens it again.",
     "In an ordinary chat without authorized local project, download and execution tools, explain the missing capability. Open the project in the supported coding environment to use this setup. Do not claim that a chat-only session installed the package."
   ],
   "launchers": {
@@ -30,5 +112,5 @@
     "windows": "py -3",
     "fallback": "python"
   },
-  "command": "PYTHON -I -B -c \"import hashlib\nfrom pathlib import Path\nimport subprocess\nimport sys\nimport tempfile\nfrom urllib.request import HTTPRedirectHandler, build_opener\n\nif sys.version_info < (3, 9):\n    raise SystemExit('Star Code needs Python 3.9 or newer.')\nif sys.argv[1] not in ('antigravity', 'claude', 'chatgpt', 'opencode'):\n    raise SystemExit('Select the adapter for the current coding environment.')\nproject = Path.cwd().resolve()\ntemporary = Path(tempfile.gettempdir()).resolve()\nif project == temporary or project in temporary.parents:\n    raise SystemExit('Choose a private temporary directory outside the current project.')\n\nclass NoRedirects(HTTPRedirectHandler):\n    def redirect_request(self, *args):\n        raise RuntimeError('Redirect refused. Use the exact official setup address.')\n\nurl = 'https://starlight-gaming.github.io/star-code/experimental/install-star-code.py'\nwith tempfile.TemporaryDirectory(prefix='star-code-', dir=temporary) as folder:\n    with build_opener(NoRedirects()).open(url, timeout=30) as response:\n        if response.geturl() != url or response.status != 200:\n            raise SystemExit('Could not fetch the helper from its official address.')\n        data = response.read(5892)\n    if len(data) != 5891 or hashlib.sha256(data).hexdigest() != '140af7d465286324547c2cdedfbe3a2b1abe59e50cce6351d0145c5f87a67cad':\n        raise SystemExit('The helper verification failed. Nothing was installed.')\n    helper = Path(folder) / 'install-star-code.py'\n    helper.write_bytes(data)\n    result = subprocess.run([sys.executable, '-I', '-B', str(helper), *sys.argv[1:]], cwd=project)\n    raise SystemExit(result.returncode)\" ADAPTER"
+  "command": "PYTHON -I -B -c \"import hashlib\nfrom pathlib import Path\nimport subprocess\nimport sys\nimport tempfile\nfrom urllib.request import HTTPRedirectHandler, build_opener\n\nif sys.version_info < (3, 9):\n    raise SystemExit('Star Code needs Python 3.9 or newer.')\nif sys.argv[1] not in ('antigravity', 'claude', 'chatgpt', 'opencode'):\n    raise SystemExit('Select the adapter for the current coding environment.')\nproject = Path.cwd().resolve()\ntemporary = Path(tempfile.gettempdir()).resolve()\nif project == temporary or (project in temporary.parents and project != Path.home().resolve()):\n    raise SystemExit('Choose a private temporary directory outside the current project.')\n\nclass NoRedirects(HTTPRedirectHandler):\n    def redirect_request(self, *args):\n        raise RuntimeError('Redirect refused. Use the exact official setup address.')\n\nurl = 'https://starlight-gaming.github.io/star-code/experimental/install-star-code.py'\nwith tempfile.TemporaryDirectory(prefix='star-code-', dir=temporary) as folder:\n    with build_opener(NoRedirects()).open(url, timeout=30) as response:\n        if response.geturl() != url or response.status != 200:\n            raise SystemExit('Could not fetch the helper from its official address.')\n        data = response.read(10745)\n    if len(data) != 10744 or hashlib.sha256(data).hexdigest() != 'be127a1fca701f65f07ef658b7c5475ffc54020a4b218712da14c792eda0b0cd':\n        raise SystemExit('The helper verification failed. Nothing was installed.')\n    helper = Path(folder) / 'install-star-code.py'\n    helper.write_bytes(data)\n    result = subprocess.run([sys.executable, '-I', '-B', str(helper), *sys.argv[1:]], cwd=project)\n    raise SystemExit(result.returncode)\" ADAPTER"
 }

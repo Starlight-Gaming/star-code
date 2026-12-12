@@ -4,6 +4,10 @@ import re
 import unittest
 
 from adapters import chatgpt
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
+PLATFORM = "chatgpt"  # this module is this platform's own tests
 
 
 BUNDLE = Path(__file__).resolve().parents[1]
@@ -73,3 +77,5 @@ class DesktopPluginTests(unittest.TestCase):
             )
             self.assertEqual(routes[name], f"{self.root}/{expected}")
             self.assertEqual(self.files[routes[name]], (BUNDLE / expected).read_bytes())
+
+load_tests = platforms.load_tests

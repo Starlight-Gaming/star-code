@@ -3,13 +3,18 @@
 import importlib
 import io
 import json
+import os
 import re
 from pathlib import Path
 import unittest
+from unittest import mock
 from zipfile import ZipFile
 
 import pack
 import starcode
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +32,7 @@ class SurfaceGateTests(unittest.TestCase):
         self.assertEqual(manifest.get("license"), "MIT")
 
         registry = json.loads((ROOT / "adapters/registry.json").read_bytes())["adapters"]
-        for adapter in registry:
+        for adapter in (name for name in registry if name in platforms.adapters()):
             with self.subTest(adapter=adapter):
                 files = importlib.import_module("adapters." + adapter).render(ROOT)
                 license_paths = [p for p in files if p.endswith("/LICENSE") or p == "LICENSE"]
@@ -42,19 +47,21 @@ class SurfaceGateTests(unittest.TestCase):
 
     def test_startup_rule_footprints_stay_compact(self):
         budgets = {
-            ("antigravity", ".agents/plugins/star-code/rules/AGENTS.md"): 8400,
-            ("claude", ".claude/rules/star-code.md"): 8600,
-            ("chatgpt", "AGENTS.md"): 9800,
-            ("opencode", "AGENTS.md"): 8500,
+            ("antigravity", ".agents/plugins/star-code/rules/AGENTS.md"): 8700,
+            ("claude", ".claude/rules/star-code.md"): 8900,
+            ("chatgpt", "AGENTS.md"): 10100,
+            ("opencode", "AGENTS.md"): 8800,
         }
-        for (adapter, target), limit in budgets.items():
-            with self.subTest(adapter=adapter):
-                files = importlib.import_module("adapters." + adapter).render(ROOT)
-                size = len(files[target])
-                self.assertLessEqual(
-                    size, limit,
-                    f"{adapter} startup rule {target} is {size} bytes, exceeding budget {limit} bytes",
-                )
+        for (adapter, target), limit in ((key, value) for key, value in budgets.items() if platforms.runs(key[0])):
+            # Rendered as on each system: Windows adds a line about `py -3` and PowerShell.
+            for system in ("linux", "mac", "windows"):
+                with self.subTest(adapter=adapter, system=system), mock.patch.dict(os.environ, {"STAR_CODE_OS": system}):
+                    files = importlib.import_module("adapters." + adapter).render(ROOT)
+                    size = len(files[target])
+                    self.assertLessEqual(
+                        size, limit,
+                        f"{adapter} startup rule {target} is {size} bytes on {system}, exceeding budget {limit} bytes",
+                    )
 
     def test_documented_starcode_subcommands_exist_in_parser(self):
         parser = starcode.parser_for(starcode.command_registry())
@@ -102,6 +109,7 @@ class SurfaceGateTests(unittest.TestCase):
                 target = skill_md.parent / link
                 self.assertTrue(target.is_file(), f"Broken link {link!r} in {skill_md.relative_to(ROOT)}")
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

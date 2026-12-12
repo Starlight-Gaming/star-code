@@ -10,22 +10,25 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "v0.4-experimental"
+VERSION = "v0.4"
 FROZEN = {
-    "install-star-code.py": "140af7d465286324547c2cdedfbe3a2b1abe59e50cce6351d0145c5f87a67cad",
-    "star-code-beta.zip": "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c",
+    "install-star-code.py": "be127a1fca701f65f07ef658b7c5475ffc54020a4b218712da14c792eda0b0cd",
+    "star-code-beta.zip": "637ec85ff95b4d3677d7ff19109ad186cdeedee09b3909931660c2d7cd378938",
 }
-# Asset suffix, pinned adapter ID, display name, and app-specific activation.
+# Asset suffix, pinned adapter ID, display name, the platform's own install guide, and app-specific activation.
 KITS = (
-    ("codex", "chatgpt", "Codex",
+    ("codex", "chatgpt", "Codex", "CHATGPT-INSTALL.md",
      "Open this project in Codex and start a fresh chat. To add Star Code to the plugin picker, open Plugins, select Star Code from its marketplace, and click Install."),
-    ("claude-code", "claude", "Claude Code",
+    ("claude-code", "claude", "Claude Code", "CLAUDE-INSTALL.md",
      "Open this project in Claude Desktop's Code tab, or start Claude Code in the project. Start a fresh local code session and describe your idea, or enter /star-start."),
-    ("antigravity", "antigravity", "Google Antigravity",
+    ("antigravity", "antigravity", "Google Antigravity", "ANTIGRAVITY-INSTALL.md",
      "Open this local project in Antigravity. Check that Star Code is enabled under Customizations, Installed, and start a fresh conversation in the project."),
-    ("opencode", "opencode", "OpenCode",
+    ("opencode", "opencode", "OpenCode", "OPENCODE-INSTALL.md",
      "Open this project in OpenCode Desktop, or start OpenCode in the project folder. Begin a fresh session and describe your idea, or enter /star-start."),
 )
+
+# What changes between Windows, macOS and Linux; each kit carries all three.
+OS_GUIDES = ("WINDOWS.md", "MAC.md", "LINUX.md")
 
 SETUP = '''"""Install Star Code for @DISPLAY@ from the files in this download."""
 import argparse
@@ -40,6 +43,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path, help="existing project directory")
     parser.add_argument("--preview-only", action="store_true", help="list the paths without installing")
+    parser.add_argument("--approve", metavar="CODE", help="your yes to the list setup showed, with its approval code")
     args = parser.parse_args()
     if sys.version_info < (3, 9) or not sys.flags.isolated:
         parser.exit(1, "Run setup with Python 3.9 or newer and the -I -B options. See README.txt.\\n")
@@ -61,6 +65,8 @@ def main():
                "--archive", str(kit / "star-code-beta.zip")]
     if args.preview_only:
         command.append("--preview-only")
+    if args.approve:
+        command += ["--approve", args.approve]
     return subprocess.run(command, cwd=project).returncode
 
 
@@ -83,6 +89,13 @@ README = '''Star Code {version} for {display}
    If the Windows launcher is unavailable, use python instead of py -3 with
    an installed Python 3.9 or later. Add --preview-only to see the file list
    before installing. Run the command without that option to install.
+   If setup lists earlier Star Code files, overlapping plugins or
+   instruction sections and asks whether you allow removing them, nothing
+   has changed yet. To allow it, run the same command again with
+   --approve and the approval code it showed. Everything removed is backed
+   up first. {guide} explains each step. WINDOWS.md, MAC.md and LINUX.md
+   say what is different on each system (Windows is not yet tested on a
+   real Windows desktop).
 
 3. {activate}
 
@@ -110,11 +123,13 @@ def frozen_inputs():
     return inputs
 
 
-def build_kit(inputs, adapter, display, activate):
+def build_kit(inputs, adapter, display, guide, activate):
     script = SETUP.replace("@ADAPTER@", adapter).replace("@DISPLAY@", display)
     script = script.replace("@HELPER_HASH@", FROZEN["install-star-code.py"])
-    readme = README.format(version=VERSION, display=display, activate=activate)
-    members = {**inputs, "setup.py": script.encode("utf-8"), "README.txt": readme.encode("utf-8")}
+    readme = README.format(version=VERSION, display=display, activate=activate, guide=guide)
+    members = {**inputs, "setup.py": script.encode("utf-8"), "README.txt": readme.encode("utf-8"),
+               guide: (ROOT / guide).read_bytes(),
+               **{name: (ROOT / name).read_bytes() for name in OS_GUIDES}}
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
         for name, data in sorted(members.items()):
@@ -134,13 +149,13 @@ def matches_or_absent(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/manual-v0.4-experimental")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist/manual-v0.4")
     output = parser.parse_args().output.absolute()
     if output.resolve() != Path(os.path.abspath(output)):
         parser.exit(1, "Choose a regular destination directory.\n")
     inputs = frozen_inputs()
-    kits = {f"star-code-{name}.zip": build_kit(inputs, adapter, display, activate)
-            for name, adapter, display, activate in KITS}
+    kits = {f"star-code-{name}.zip": build_kit(inputs, adapter, display, guide, activate)
+            for name, adapter, display, guide, activate in KITS}
     for name, data in kits.items():
         matches_or_absent(output / name, data)
     output.mkdir(parents=True, exist_ok=True)

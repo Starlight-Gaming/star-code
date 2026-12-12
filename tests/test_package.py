@@ -9,6 +9,9 @@ import zipfile
 
 import install
 import pack
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,7 +59,7 @@ class DistributionTests(unittest.TestCase):
     def test_every_adapter_installs_then_removes_its_own_files(self):
         registry = json.loads((ROOT / "adapters/registry.json").read_bytes())["adapters"]
         self.assertEqual(len(registry), len(set(registry)))
-        for adapter in registry:
+        for adapter in (name for name in registry if name in platforms.adapters()):
             with self.subTest(adapter=adapter), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
                 project = Path(tmp)
                 sample = project / "count.py"
@@ -94,6 +97,7 @@ class DistributionTests(unittest.TestCase):
             if "author" in manifest:
                 self.assertEqual(manifest["author"], {"name": "Star Code"})
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

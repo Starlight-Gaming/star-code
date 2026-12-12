@@ -3,6 +3,10 @@ from pathlib import Path
 import unittest
 
 from adapters.opencode import render
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
+PLATFORM = "opencode"  # this module is this platform's own tests
 
 
 class OpenCodeFiles(unittest.TestCase):
@@ -63,3 +67,5 @@ class OpenCodeFiles(unittest.TestCase):
                 self.assertIn(".opencode/starcode.py --project . profile", source)
                 self.assertIn("Only after permission to remember", source)
                 self.assertIn("--save", source)
+
+load_tests = platforms.load_tests

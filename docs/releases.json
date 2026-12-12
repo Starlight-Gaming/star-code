@@ -1,16 +1,16 @@
 {
   "format": 1,
-  "latest": "v0.4-experimental",
+  "latest": "v0.4",
   "releases": [
     {
-      "version": "0.4.0-experimental.1",
-      "display_version": "v0.4-experimental",
-      "tag": "v0.4.0-experimental.1",
-      "date": "2026-12-05",
+      "version": "0.4",
+      "display_version": "v0.4",
+      "tag": "v0.4",
+      "date": "2026-12-11",
       "channel": "experimental",
       "url": "https://starlight-gaming.github.io/star-code/experimental/star-code-beta.zip",
-      "sha256": "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c",
-      "bytes": 297190,
+      "sha256": "637ec85ff95b4d3677d7ff19109ad186cdeedee09b3909931660c2d7cd378938",
+      "bytes": 577834,
       "min_python": "3.9",
       "schema_version": 1,
       "adapters": [
@@ -23,12 +23,25 @@
       "changelog": [
         "Added /starcode-pass coordinated read-only project assessment route across all five adapters (quick, comprehensive, and followup modes; still strictly 11 canonical skills).",
         "Added offline context-digest, verified map-index, opt-in incremental local privacy file-hash cache (keeping privacy gate strictly full and live), local reversible log condenser, and compact workflow handoff summaries.",
-        "Excluded experimental channel builds from default /update and /upgrade selection unless explicitly opted into."
+        "Excluded experimental channel builds from default /update and /upgrade selection unless explicitly opted into.",
+        "Added automatic Star Code hooks for Claude Code, Codex, Antigravity and OpenCode that load the foundations at session start, check writes for secrets, run the privacy gate before every push, and remind about tests; installs merge a marked Star Code section into CLAUDE.md and AGENTS.md.",
+        "Star Code now asks only before sudo and pushes. Everything else that passes its checks is approved, including deletes, resets, commits and writes outside the project; a push that fails the privacy check is blocked.",
+        "Type /always-allow in Claude Code to stop the push question in a project for automated work (or set STAR_CODE_ALLOW_PUSH=1 in CI); pushes still need the privacy check and sudo still asks. Only you can turn it on.",
+        "Type /autonomous-mode in Claude Code for unattended runs (or set STAR_CODE_AUTONOMOUS=1): Star Code asks about nothing. Sudo, pushes that pass the privacy check and Claude Code's own permission prompts go through; unsafe deletes, secrets and failed privacy checks stay blocked.",
+        "Claude Code shows that Star Code protection is on when a session starts; a broken hook warns you without adding prompts and still blocks pushes. Code Hygiene moves removed files to a restorable trash.",
+        "When sudo needs your password, a password box opens on your desktop on every platform (Claude Code, Codex, Antigravity and OpenCode), on macOS and Linux; the password goes straight to sudo, and no box shows when no password is needed.",
+        "0.4 installs clean: it lists the earlier Star Code, overlapping plugins and skills (Karpathy, Superpowers, Ponytail, Caveman and the Star Tools skills) and their instruction-file sections, asks once whether you allow removing them, backs them up and removes them on a yes, and changes nothing on a no. install.py restore puts a backup back.",
+        "Each platform has its own install guide, checks and test run (tests/run.py), so installing or testing one platform never runs another platform's checks.",
+        "The clean install also removes the old hooks that earlier Star Code and those plugins added (your own hooks stay), and Star Code installs and runs on Windows, macOS and Linux from one OS layer, with WINDOWS.md, MAC.md and LINUX.md guides. Windows is not yet tested on a real Windows desktop.",
+        "Installs, upgrades and uninstalls keep each file's permissions and never touch unrelated files at temporary names; an interrupted uninstall can be retried; overlapping hook runs no longer lose each other's session times.",
+        "A privacy review runs before every commit (staged changes) and push (files, Git identity and history), never on chat text. Anything found opens in your own text editor, where you choose keep, allow for this session, or never (add it to your private-terms list); secrets are always kept out, and the coding agent sees only counts.",
+        "Type /star-privacy in Claude Code, Codex, Antigravity or OpenCode to open your private-terms list in your own text editor (status and test work too); it stays locked with your system's vault, and you can view it any time.",
+        "No false alarms: the private-terms block fires only on steps that target the list, its vault entry, its editor copy or the review files, and Star Code's own public names are never flagged."
       ],
       "known_limitations": [
         "Experimental development build: actively developed and has not entered formal testing or independent audit.",
         "Live multi-trial LLM token measurements and external workflow comparisons are not yet measured; local checks do not change channel status.",
-        "Installs no automatic Git or host hooks; relies on host controls and deterministic local CLI checks."
+        "Host hooks need each app's own approval step and can be turned off by the user; they install no Git hooks, and the OpenCode plugin is not yet verified in a live session."
       ]
     },
     {

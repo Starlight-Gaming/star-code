@@ -21,6 +21,8 @@ For each proposed change, record the relative path, content identity or inventor
 
 ## Recovery verification and backup rules
 
+Prefer `starcode.py --project . trash move PATH... --reason TEXT` for every removal: it moves items into a dated `.star-code/trash/` batch with a manifest instead of deleting them, refuses `.git`, `.star-code`, the project root and anything outside the project, holds items with uncommitted work unless the owner names them, and `trash restore BATCH` puts them back without overwriting anything new. Emptying the trash is the owner's call.
+
 A reproducible artifact needs a credible rebuild path. When recovery is consequential, demonstrate it in an authorized isolated location and compare outputs against the contract that matters. If backup was explicitly requested, use its approved destination, exclude credentials/private diagnostics, read back the stored revision or digest to confirm restoration, and retain the source on any mismatch.
 
 Report bytes moved out of the workspace separately from bytes freed on the volume. Record units, time and any competing activity affecting measurements.

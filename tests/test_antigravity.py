@@ -4,6 +4,10 @@ import re
 import unittest
 
 from adapters.antigravity import PLUGIN, render
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
+PLATFORM = "antigravity"  # this module is this platform's own tests
 
 
 BUNDLE = Path(__file__).resolve().parents[1]
@@ -71,3 +75,5 @@ class AntigravityPluginTests(unittest.TestCase):
         start_row = next(row for row in dispatcher.splitlines() if row.startswith("- `start`"))
         self.assertIn("first-project instructions", start_row)
         self.assertIn(f"{PLUGIN}/rules/AGENTS.md", dispatcher)
+
+load_tests = platforms.load_tests

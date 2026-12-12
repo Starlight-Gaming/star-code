@@ -1,5 +1,9 @@
 # Code Hygiene changes
 
+## 0.4
+
+- Cleanup now removes only items the current version verifiably no longer needs, moves them with `starcode.py trash move` into a reviewable, restorable `.star-code/trash/` batch instead of deleting, holds anything with uncommitted work, and leaves unsure items in place with a report. Star Code's hook no longer asks about deletes, resets or history rewrites; it blocks only a delete of the whole filesystem, the home folder, the project or its `.git`.
+
 ## 0.3.0
 
 - Protected `.star-code/privacy.json` during upgrades/rollbacks, disclosed pre-v0.3 versions lack Code Privacy, and prohibited silent Git history rewrites on privacy findings.
