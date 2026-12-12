@@ -237,7 +237,7 @@ def stage_channel_installer(
     elif channel == "experimental":
         prompt_text = (
             f"Install Star Code EXPERIMENTAL ({version} — unvalidated active development, not formally tested) "
-            f"in this project using the opt-in Experimental setup at {target_url}install.txt"
+            f"for every project (a global install) using the opt-in Experimental setup at {target_url}install.txt"
         )
     else:
         raise ValueError(f"Unsupported staged channel: {channel!r}")

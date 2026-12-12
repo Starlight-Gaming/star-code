@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -351,17 +353,18 @@ class StarCodePassTests(unittest.TestCase):
             self.assertEqual(follow2["comparison"]["unverified_custom_findings"], [])
 
     def test_starcode_pass_parity_across_all_five_adapters_without_twelfth_skill(self):
-        ag = antigravity.render(ROOT)
-        cg = chatgpt.render(ROOT)
-        cl = claude.render(ROOT)
-        oc = opencode.render(ROOT)
-        mn = manual.render(ROOT)
-
-        self.assertIn("`starcode-pass`", ag[".agents/plugins/star-code/skills/star-code/SKILL.md"].decode())
-        self.assertIn("`Star Code starcode-pass`", cg["AGENTS.md"].decode())
-        self.assertIn(".claude/commands/starcode-pass.md", cl)
-        self.assertIn(".opencode/commands/starcode-pass.md", oc)
-        self.assertIn("starcode-pass", mn["star-code/START.md"].decode())
+        checks = {
+            "antigravity": (antigravity, lambda f: self.assertIn(
+                "`starcode-pass`", f[".agents/plugins/star-code/skills/star-code/SKILL.md"].decode())),
+            "chatgpt": (chatgpt, lambda f: self.assertIn("`Star Code starcode-pass`", f["AGENTS.md"].decode())),
+            "claude": (claude, lambda f: self.assertIn(".claude/commands/starcode-pass.md", f)),
+            "opencode": (opencode, lambda f: self.assertIn(".opencode/commands/starcode-pass.md", f)),
+            "manual": (manual, lambda f: self.assertIn("starcode-pass", f["star-code/START.md"].decode())),
+        }
+        for name in platforms.adapters():
+            module, check = checks[name]
+            with self.subTest(adapter=name):
+                check(module.render(ROOT))
 
         # Canonical skill count must remain strictly 11 (no twelfth skill).
         skill_dirs = sorted(p.name for p in (ROOT / "skills").iterdir() if p.is_dir())
@@ -400,6 +403,7 @@ class EfficiencyCapabilitiesTests(unittest.TestCase):
             self.assertEqual(idx_off["status"], "opted-out")
             self.assertFalse(idx_off["maps_enabled"])
 
+    @platforms.in_repository
     def test_scoped_root_state_map_config_git_ceiling_and_map_index_hardening(self):
         with tempfile.TemporaryDirectory(prefix="star-code-scope-root-", dir=ROOT / "tests") as tmp:
             # Placed under ROOT/tests (a Git repo) to verify untracked child projects report "untracked".
@@ -529,7 +533,8 @@ class EfficiencyCapabilitiesTests(unittest.TestCase):
             self.assertEqual(r_sub["cache"]["entries"], 3)
 
             # Sensitive filenames with phone or password=... are caught and never cached or stored raw.
-            fn_phone = "phone:" + "+1-555" + "-234-5678.txt"
+            # "=" rather than ":", which Windows does not allow in a file name.
+            fn_phone = "phone=" + "+1-555" + "-234-5678.txt"
             fn_pass = "password=" + "MySecretPass12345.txt"
             (project / fn_phone).write_text("clean\n", encoding="utf-8")
             (project / fn_pass).write_text("clean\n", encoding="utf-8")
@@ -672,6 +677,7 @@ class EfficiencyCapabilitiesTests(unittest.TestCase):
         self.assertEqual(no_inflate["condensed_lines"], no_inflate["original_lines"])
         self.assertEqual(no_inflate["omitted_non_critical_lines"], 0)
 
+    @platforms.only("antigravity")
     def test_workflow_handoff_summary_pass_record_guards_and_experimental_catalog_exclusion(self):
         with tempfile.TemporaryDirectory(prefix="star-code-handoff-exp-") as tmp:
             project = Path(tmp)
@@ -796,9 +802,9 @@ class EfficiencyCapabilitiesTests(unittest.TestCase):
                 "latest": "0.3.0",
                 "releases": [
                     {
-                        "version": "0.4.0-experimental.1",
-                        "display_version": "v0.4-experimental",
-                        "tag": "v0.4.0-experimental.1",
+                        "version": "0.4",
+                        "display_version": "v0.4",
+                        "tag": "v0.4",
                         "date": "2026-12-05",
                         "channel": "experimental",
                         "url": "https://starlight-gaming.github.io/star-code/experimental/star-code-beta.zip",
@@ -842,23 +848,24 @@ class EfficiencyCapabilitiesTests(unittest.TestCase):
                 self.assertEqual(listing["latest_version"], "0.3.0")
                 self.assertEqual(listing["latest_display"], "v0.3")
                 by_ver = {item["version"]: item for item in listing["compatible"]}
-                self.assertFalse(by_ver["0.4.0-experimental.1"]["is_latest"])
+                self.assertFalse(by_ver["0.4"]["is_latest"])
                 self.assertTrue(by_ver["0.3.0"]["is_latest"])
                 opts = listing["questions"][0]["options"]
-                self.assertIn("v0.4-experimental (experimental, installed)", opts)
+                self.assertIn("v0.4 (experimental, installed)", opts)
                 self.assertIn("v0.3 (latest, older)", opts)
 
             # Explicit opt-in still finds the experimental entry with clear disclosure notes.
             explicit, ok2, _ = releases._find_target_entry(
                 catalog_data,
-                "0.4.0-experimental.1",
+                "0.4",
                 "antigravity",
                 data_state,
             )
             self.assertTrue(ok2)
-            self.assertEqual(explicit["version"], "0.4.0-experimental.1")
+            self.assertEqual(explicit["version"], "0.4")
             self.assertIn(releases.EXPERIMENTAL_CHANNEL_NOTE, releases._known_limitations(explicit))
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

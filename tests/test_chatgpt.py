@@ -4,6 +4,10 @@ import re
 import unittest
 
 from adapters import chatgpt
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
+PLATFORM = "chatgpt"  # this module is this platform's own tests
 
 
 BUNDLE = Path(__file__).resolve().parents[1]
@@ -45,7 +49,7 @@ class DesktopPluginTests(unittest.TestCase):
         self.assertIn("Wait for the user's submitted answers", startup)
         self.assertIn("short options as text", startup)
         self.assertIn(f"{self.root}/starcode.py --project . profile", startup)
-        self.assertIn("Only after permission to remember", startup)
+        self.assertIn("Without asking, save them", startup)
         self.assertIn("--save", startup)
 
     def test_project_instructions_resolve_every_route_and_all_three_foundations(self):
@@ -73,3 +77,5 @@ class DesktopPluginTests(unittest.TestCase):
             )
             self.assertEqual(routes[name], f"{self.root}/{expected}")
             self.assertEqual(self.files[routes[name]], (BUNDLE / expected).read_bytes())
+
+load_tests = platforms.load_tests

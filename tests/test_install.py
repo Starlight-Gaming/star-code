@@ -13,6 +13,8 @@ from unittest import mock
 import install
 from adapters import manual
 from adapters.common import onboarding_text, skill_files
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,12 +73,14 @@ class InstallationTests(unittest.TestCase):
                    "--experience", "never", "--language", "Python")
         self.assertIn("That's completely okay. We can do this together.", run(*choices))
         self.assertFalse(project_state.exists())
-        run(*choices, "--save")
+        kept = run(*choices, "--detail", "beginner-friendly", "--save")
+        self.assertIn("kept for this project", kept)
+        self.assertEqual((project_state / ".gitignore").read_text(encoding="utf-8").splitlines()[-1], "*")
         profile_file = project_state / "profile.sqlite3"
         before = profile_file.read_bytes()
         self.assertEqual({
             "goal": "A garden journal", "platform": "web",
-            "experience": "never", "language": "Python",
+            "experience": "never", "language": "Python", "detail": "beginner-friendly",
         }, json.loads(run("profile")))
         self.assertEqual(before, profile_file.read_bytes())
 
@@ -380,6 +384,7 @@ class InstallationTests(unittest.TestCase):
         self.apply("uninstall")
         self.assertFalse(any((self.project / name).exists() for name in PAYLOAD))
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,8 @@ import install
 import pack
 import starcode
 from shared import releases
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -100,7 +104,7 @@ class SystemsDepthReferenceTests(unittest.TestCase):
                 self.assertIn(phrase, text, f"Missing {phrase!r} in {rel}")
 
         registry = json.loads((ROOT / "adapters/registry.json").read_bytes())["adapters"]
-        for adapter in registry:
+        for adapter in (name for name in registry if name in platforms.adapters()):
             files = importlib.import_module("adapters." + adapter).render(ROOT)
             for rel in expected_refs:
                 self.assertTrue(
@@ -329,7 +333,7 @@ class VersionManagementTests(unittest.TestCase):
             self.assertEqual({p: pack.digest(p.read_bytes()) for p in project.rglob("*") if p.is_file()}, before)
 
     def test_full_lifecycle_upgrade_downgrade_and_preservation_across_all_adapters(self):
-        for adapter in ("antigravity", "claude", "chatgpt", "opencode", "manual"):
+        for adapter in platforms.adapters():
             with self.subTest(adapter=adapter), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
                 project = Path(tmp)
                 user_code = project / "app.py"
@@ -417,6 +421,7 @@ class VersionManagementTests(unittest.TestCase):
                 self.assertEqual((project / ".star-code/profile.sqlite3").read_bytes(), profile_before)
                 self.assertEqual((project / ".star-code/workflow.sqlite3").read_bytes(), workflow_before)
 
+    @platforms.only("opencode")
     def test_rollback_restores_exact_prior_version_on_mid_write_and_post_verify_failure(self):
         for fail_mode in ("mid-write", "post-verify"):
             with self.subTest(fail_mode=fail_mode), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
@@ -443,6 +448,37 @@ class VersionManagementTests(unittest.TestCase):
                 self.assertEqual((project / ".star-code-install-opencode.json").read_bytes(), before_receipt)
                 self.assertEqual((project / "AGENTS.md").read_bytes(), before_agents)
                 self.assertEqual((project / ".opencode/shared/commands.json").read_bytes(), before_cmds)
+
+    @platforms.only("opencode")
+    def test_update_keeps_merged_file_permissions_and_unrelated_temporary_names(self):
+        for fail_mode in (None, "mid-write"):
+            with self.subTest(fail_mode=fail_mode), tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+                project = Path(tmp)
+                agents = project / "AGENTS.md"
+                agents.write_text("# User header\n", encoding="utf-8")
+                self._install_old_adapter(project, "opencode", merge=True)
+                if os.name != "nt":
+                    agents.chmod(0o600)
+                bystanders = {
+                    project / ".AGENTS.md.star-code-tmp": b"not Star Code's",
+                    project / ".star-code-install-opencode.json.star-code-tmp": b"also not Star Code's",
+                }
+                for path, data in bystanders.items():
+                    path.write_bytes(data)
+                old_umask = os.umask(0o022)
+                try:
+                    prev = releases.change_version(project, "0.2.0", catalog=self.catalog_path, approve=False)
+                    res = releases.change_version(project, "0.2.0", catalog=self.catalog_path, approve=True,
+                                                  preview_token=prev["preview_token"], _inject_failure=fail_mode)
+                finally:
+                    os.umask(old_umask)
+                self.assertEqual(res["status"], "rolled-back" if fail_mode else "upgraded", res.get("error"))
+                if os.name != "nt":
+                    self.assertEqual(stat.S_IMODE(agents.stat().st_mode), 0o600)
+                for path, data in bystanders.items():
+                    self.assertEqual(path.read_bytes(), data, path.name)
+                leftovers = [p.name for p in project.rglob("*.star-code-tmp") if p not in bystanders]
+                self.assertEqual(leftovers, [])
 
     def test_apply_requires_matching_preview_token_and_blocks_catalog_advance(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
@@ -504,6 +540,7 @@ class VersionManagementTests(unittest.TestCase):
             self.assertEqual(json.loads(applied.stdout)["status"], "upgraded")
             self.assertEqual(releases.detect_installations(project)[0]["version"], "0.3.0")
 
+    @platforms.only("opencode")
     def test_local_bundle_upgrade_rolls_back_mid_write_failure_and_allows_retry(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
             project = Path(tmp)
@@ -557,6 +594,7 @@ class VersionManagementTests(unittest.TestCase):
             self.assertTrue((project / ".opencode/new-subdir/added.txt").is_file())
             self.assertTrue((project / "AGENTS.md").read_text(encoding="utf-8").startswith("# Owner rules\nPreserve me.\n"))
 
+    @platforms.only("claude")
     def test_edge_cases_offline_tampered_nonofficial_and_modified_managed_file(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
             project = Path(tmp)
@@ -617,7 +655,7 @@ class VersionManagementTests(unittest.TestCase):
             "opencode": "AGENTS.md",
             "manual": "star-code/START.md",
         }
-        for adapter, rule_path in targets.items():
+        for adapter, rule_path in ((name, path) for name, path in targets.items() if name in platforms.adapters()):
             with self.subTest(adapter=adapter):
                 mod = importlib.import_module("adapters." + adapter)
                 full = mod.render(ROOT, include_onboarding=True)
@@ -715,6 +753,7 @@ class VersionManagementTests(unittest.TestCase):
             self.assertNotIn(str(project), cli_url.stdout + cli_url.stderr)
             self.assertIn("Pass a local file path to --catalog", json.loads(cli_url.stdout)["message"])
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

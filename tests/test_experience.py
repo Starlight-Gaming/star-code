@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platforms  # noqa: E402  (which platform's tests run: see tests/platforms.py)
 
 
 BUNDLE = Path(__file__).resolve().parents[1]
@@ -47,7 +49,7 @@ class ExperienceCommands(unittest.TestCase):
     def output(self, *arguments):
         result = self.invoke(*arguments)
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
-        return result.stdout.decode("utf-8")
+        return result.stdout.decode("utf-8").replace("\r\n", "\n")  # Windows consoles end lines with CRLF.
 
     @staticmethod
     def questions(message):
@@ -422,6 +424,7 @@ class ExperienceCommands(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(outside.read_bytes(), marker)
 
+load_tests = platforms.load_tests
 
 if __name__ == "__main__":
     unittest.main()

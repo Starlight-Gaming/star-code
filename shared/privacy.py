@@ -11,9 +11,11 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import stat
 import subprocess
 import tempfile
+import time
 import unicodedata
 import zipfile
 import zlib
@@ -22,7 +24,7 @@ BUNDLE = Path(__file__).resolve().parents[1]
 MAX_SCAN_BYTES = 1024 * 1024
 MAX_ARCHIVE_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 4096
-MAX_HISTORY_DIFF_BYTES = 16 * 1024 * 1024
+MAX_COMMIT_DIFF_BYTES = 256 * 1024 * 1024  # one commit's diff above this is too big to read safely
 SKIP_DIRS = frozenset({
     ".git", ".star-code", "node_modules", "__pycache__", ".venv", "venv",
     ".mypy_cache", ".pytest_cache", ".ruff_cache",
@@ -44,12 +46,17 @@ DEFAULT_LIMITATIONS = (
     "Pattern-based local scanning cannot detect unknown personal names or handles unless configured privately in .star-code/privacy.json or --private-terms-stdin.",
     "Binary files, images, screenshots, excluded dependency/cache folders (such as node_modules and .venv), and blobs larger than 1 MiB are not text-parsed and are listed under coverage.skipped.",
     "Pseudonymous Git author and committer metadata does not make a public hosting account anonymous.",
-    "Star Code installs no automatic Git or host hooks; third-party tools outside Star Code are not automatically blocked.",
+    "Star Code installs no Git hooks. Its host hooks run only in apps that support them and after you trust them there (see HOOKS.md); tools outside those apps are not automatically blocked.",
     "Previously published remote branches, PR refs, forks and provider caches require separate verification outside local files.",
 )
 
 # Regexes are constructed without embedding literal private-pattern examples.
-_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24})(?![A-Za-z0-9._%+-])")
+# An asset name such as icon@2x (a PNG) or Logo@1.5x~ipad (a JPEG) has the shape of an address but is a file at a screen
+# scale, so the part after @ may not be a scale followed by a file type.
+_ASSET_SCALE = (r"\d+(?:\.\d+)?x(?:[~_-][A-Za-z0-9-]+)*\.(?:png|jpe?g|gif|svg|webp|heic|heif|avif|ico|icns|tiff?|bmp|pdf"
+                r"|ktx2?|dds|astc|exr|car)")
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}@(?!" + _ASSET_SCALE + r"(?![A-Za-z0-9._%+-]))"
+                       r"[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24})(?![A-Za-z0-9._%+-])")
 _PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----")
 _PRIVATE_KEY_BLOCK_RE = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----"
@@ -102,8 +109,11 @@ _SUSPECTED_ADDRESS_RE = re.compile(
     rf"(?<![A-Za-z0-9])(\d{{2,6}}\s+[A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){{0,2}}\s+{_STREET_SUFFIX}\.?)(?![A-Za-z0-9])"
 )
 _SUSPECTED_SECRET_RE = re.compile(
-    r"""(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret[_-]?key)\b\s*[:=]\s*(?:["']([^"'\s]{12,128})["']|([A-Za-z0-9_./+=~!-]{16,128})(?=\s|$|#))"""
+    # The key may carry a prefix (MYAPP_API_KEY, db.password, x-api-key) and may be a quoted
+    # JSON, YAML or TOML key ("password": "..."), so the name is not required to start a word.
+    r"""(?i)(?<![A-Za-z0-9])(?:[A-Za-z0-9]+[_.-])*(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret[_-]?key)(?![A-Za-z0-9])["']?\s*[:=]\s*(?:["']([^"'\s]{12,128})["']|([A-Za-z0-9_./+=~!-]{16,128})(?=\s|$|#|,|;|\}))"""
 )
+_CODE_REFERENCE_RE = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]+)+(?:\(\))?")  # no digits, so a token with dots still counts
 _BENIGN_SECRET_VALUES = frozenset({
     "changeme", "change-me", "change_me", "placeholder", "your-api-key",
     "your_api_key", "your-token-here", "example-token", "dummy-secret",
@@ -120,6 +130,16 @@ _SAFE_NOREPLY_DOMAINS = (
     "users.noreply.gitea.com",
     "noreply.github.com",
 )
+# Addresses that belong to a service, never to a person: a no-reply mailbox at any domain, a bot account,
+# and the fixed addresses Git hosting and CI services sign their commits with.
+_SERVICE_LOCAL_PARTS = frozenset({"noreply", "no-reply", "donotreply", "do-not-reply", "do_not_reply"})
+_SERVICE_EMAILS = frozenset({
+    # Written as (name, domain) so the shipped file holds no address-shaped text.
+    "@".join(pair) for pair in (
+        ("action", "github.com"), ("actions", "github.com"), ("github-actions", "github.com"),
+        ("support", "dependabot.com"), ("bot", "renovateapp.com"), ("renovate", "whitesourcesoftware.com"),
+        ("gitlab-bot", "gitlab.com"), ("bitbucket-pipelines", "atlassian.com"))
+})
 _SYNTHETIC_DOMAINS = (
     "example.com",
     "example.org",
@@ -129,11 +149,45 @@ _SYNTHETIC_TLDS = (".example", ".invalid", ".test", ".localhost")
 _TRAILER_EMAIL_RE = re.compile(
     r"(?im)^(Co-Authored-By|Signed-off-by|Reviewed-by|Acked-by|Reported-by|Author)\s*:\s*([^<\n]+?)\s*<([^>\s]+)>\s*$"
 )
+# A Git remote's name as git remote lists it; anything else is treated as an unknown destination.
+_REMOTE_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
 _GIT_STRIP_ENV = frozenset({"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"})
 
 
 def _folded(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold()
+
+
+# Star Code's own public names. They are public by design, so they are never flagged as private, even if
+# a private-terms entry matches part of them (for example a term "gaming" inside "starlight-gaming").
+# The repository and Pages addresses contain these names, so they are covered too.
+PUBLIC_IDENTIFIERS = ("starlight-gaming", "starlight gaming", "star-code", "star code", "starcode")
+_PUBLIC_RE = re.compile("|".join(re.escape(name) for name in PUBLIC_IDENTIFIERS), re.IGNORECASE)
+
+
+def _mask_public(folded: str) -> str:
+    """Blank out Star Code's public names in already-folded text, keeping its length."""
+    return _PUBLIC_RE.sub(lambda match: " " * len(match.group(0)), folded)
+
+
+def _term_in(folded_text: str, folded_term: str) -> bool:
+    """Tell whether a private term appears in folded text outside Star Code's public names."""
+    return bool(folded_term) and folded_term in _mask_public(folded_text)
+
+
+def _protect_public(text: str) -> tuple[str, list[str]]:
+    """Swap the public names for placeholders before private terms are replaced, so they stay as written."""
+    kept: list[str] = []
+
+    def _keep(match: re.Match[str]) -> str:
+        kept.append(match.group(0))
+        return f"\ue000{len(kept) - 1}\ue001"
+
+    return _PUBLIC_RE.sub(_keep, text), kept
+
+
+def _restore_public(text: str, kept: list[str]) -> str:
+    return re.sub("\ue000(\\d+)\ue001", lambda match: kept[int(match.group(1))], text) if kept else text
 
 
 def redact_value(value: str, category: str) -> str:
@@ -149,6 +203,8 @@ def _is_actionable_suspected_secret(val: str) -> bool:
         return False
     if val.startswith(("$", "os.", "env.", "process.", "{", "<")):
         return False
+    if _CODE_REFERENCE_RE.fullmatch(val):
+        return False  # a dotted name such as self.passwd.add_password is code, not a value
     if _REDACTED_TAG_RE.fullmatch(val):
         return False
     return True
@@ -205,7 +261,11 @@ def _scrub_built_in_patterns(text: str, allowed_emails: set[str] | None = None, 
 
 def _sanitize_label(label: str, config: dict, *, reveal: bool = False) -> str:
     """Redact configured private terms (Unicode NFKC/casefold aware) and built-in sensitive patterns in labels."""
-    if reveal or not label:
+    if not label:
+        return label
+    if reveal:
+        for term in config.get("hidden_term_list", ()):
+            label = re.sub(re.escape(term), redact_value(term, "private_term"), label, flags=re.IGNORECASE)
         return label
     sanitized = _scrub_built_in_patterns(
         label,
@@ -215,6 +275,7 @@ def _sanitize_label(label: str, config: dict, *, reveal: bool = False) -> str:
     terms = [t for t in config.get("private_terms", []) if t]
     if not terms:
         return sanitized
+    sanitized, kept = _protect_public(sanitized)
     # Normalize NFC/NFKC so NFD combining marks or ligatures never dodge redaction.
     for term in terms:
         folded_term = _folded(term)
@@ -234,7 +295,7 @@ def _sanitize_label(label: str, config: dict, *, reveal: bool = False) -> str:
                 direct_norm = re.sub(re.escape(unicodedata.normalize("NFKC", term)), replacement, norm_part, flags=re.IGNORECASE)
                 parts[idx] = direct_norm if folded_term not in _folded(direct_norm) else replacement
         sanitized = "".join(parts)
-    return sanitized
+    return _restore_public(sanitized, kept)
 
 
 def _os_error_reason(exc: OSError) -> str:
@@ -267,9 +328,17 @@ def is_safe_noreply_email(email: str, allowed_emails: set[str] | None = None) ->
         return False
     if domain in _SAFE_NOREPLY_DOMAINS:
         return True
-    if local in {"noreply", "no-reply"} and domain.endswith(".local"):
-        return True
-    return False
+    return is_service_email(cleaned)
+
+
+def is_service_email(email: str) -> bool:
+    """Return True for an address that belongs to a service rather than a person (see _SERVICE_EMAILS)."""
+    cleaned = email.strip().casefold()
+    local, sep, domain = cleaned.partition("@")
+    if not local or not sep or not domain:
+        return False
+    return (cleaned in _SERVICE_EMAILS or local.split("+", 1)[0] in _SERVICE_LOCAL_PARTS
+            or local.endswith("[bot]"))
 
 
 def is_synthetic_email(email: str) -> bool:
@@ -307,7 +376,7 @@ def contains_raw_sensitive(text: str, private_terms: tuple[str, ...] | list[str]
     if private_terms:
         folded_text = _folded(text)
         for term in private_terms:
-            if isinstance(term, str) and term.strip() and _folded(term.strip()) in folded_text:
+            if isinstance(term, str) and term.strip() and _term_in(folded_text, _folded(term.strip())):
                 return True
     return False
 
@@ -372,7 +441,18 @@ def load_private_config(project: Path, extra_terms: tuple[str, ...] | list[str] 
                     if email:
                         cfg["allowed_emails"].add(email)
 
+    personal, personal_warnings = load_personal_terms()
+    cfg["personal_terms"] = len(personal)
+    # Terms from the user's own list are never shown, not even with --reveal.
+    cfg["hidden_term_list"] = list(personal)
+    cfg["hidden_terms"] = {_folded(term) for term in personal}
+    cfg["warnings"].extend(personal_warnings)
     seen_terms = {_folded(t) for t in cfg["private_terms"]}
+    for term in personal:
+        key = _folded(term)
+        if key not in seen_terms:
+            seen_terms.add(key)
+            cfg["private_terms"].append(term)
     for term in extra_terms:
         if isinstance(term, str) and term.strip():
             key = _folded(term.strip())
@@ -380,6 +460,89 @@ def load_private_config(project: Path, extra_terms: tuple[str, ...] | list[str] 
                 seen_terms.add(key)
                 cfg["private_terms"].append(term.strip())
     return cfg
+
+
+# Your own private-terms list lives in shared/private_terms.py, one short module you can read on its own.
+PERSONAL_TERMS_LABEL = "~/.star-code/private-terms"
+
+
+def _terms_module():
+    try:
+        from shared import private_terms
+    except ImportError:
+        import private_terms
+    return private_terms
+
+
+def load_personal_terms() -> tuple[list[str], list[str]]:
+    """Return (terms, warnings) from your private-terms list. A list that can't be read raises ValueError,
+    so the privacy gate fails closed rather than scanning without it."""
+    return _terms_module().load()
+
+
+def personal_terms_status() -> dict:
+    """Where the list is, whether it is locked, which vault and how many entries. Never the entries."""
+    return _terms_module().status()
+
+
+def setup_personal_terms() -> dict:
+    """Create an empty private-terms list (locked when a vault is available), if there is none yet."""
+    return _terms_module().setup()
+
+
+PRIVATE_TERM_PLACEHOLDER = "[private]"
+
+
+def remove_terms_from_files(project: Path, config: dict | None = None) -> dict:
+    """Replace each private term found in the project's text files with [private], in place.
+
+    Only the user's own terms (the private-terms list, .star-code/privacy.json and any extra terms in the
+    config) are replaced. Git, .star-code, links, binary files and files over the scan limit are left alone.
+    Reports file names and counts only, never the terms. Git keeps the old text until you commit, so
+    `git diff` shows every change.
+    """
+    root = Path(project).absolute()
+    cfg = config if config is not None else load_private_config(root)
+    terms = sorted({t for t in cfg.get("private_terms", []) if t.strip()}, key=len, reverse=True)
+    changed, replaced = [], 0
+    if not terms:
+        return {"files_changed": [], "replacements": 0, "terms": 0}
+    pattern = re.compile("|".join(re.escape(t) for t in terms), re.IGNORECASE)
+    for folder, dirs, filenames in os.walk(root):
+        current = Path(folder)
+        dirs[:] = [d for d in dirs if d not in {".git", ".star-code"} and not (current / d).is_symlink()]
+        for name in filenames:
+            path = current / name
+            try:
+                info = path.lstat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_SCAN_BYTES:
+                continue
+            data = path.read_bytes()
+            if b"\0" in data:
+                continue
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            guarded, kept = _protect_public(text)
+            new, count = pattern.subn(PRIVATE_TERM_PLACEHOLDER, guarded)
+            new = _restore_public(new, kept)
+            if count:
+                temporary = path.with_name(f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, stat.S_IMODE(info.st_mode) or 0o600)
+                try:
+                    with os.fdopen(fd, "wb") as stream:
+                        stream.write(new.encode("utf-8"))
+                    os.replace(temporary, path)
+                except BaseException:
+                    temporary.unlink(missing_ok=True)
+                    raise
+                changed.append(path.relative_to(root).as_posix())
+                replaced += count
+    return {"files_changed": sorted(changed), "replacements": replaced, "terms": len(terms),
+            "placeholder": PRIVATE_TERM_PLACEHOLDER}
 
 
 def init_local_config(project: Path) -> dict:
@@ -451,7 +614,7 @@ def _finding(
         item["commit"] = commit
     if ref is not None:
         item["ref"] = _sanitize_label(ref, cfg, reveal=reveal)
-    if reveal:
+    if reveal and not (category == "private_term" and _folded(raw_value) in cfg.get("hidden_terms", ())):
         item["value"] = raw_value
     return item
 
@@ -483,7 +646,7 @@ def check_sensitive_filename(
         ))
     folded_path = _folded(rel_path)
     for term in config.get("private_terms", []):
-        if _folded(term) in folded_path:
+        if _term_in(folded_path, _folded(term)):
             findings.append(_finding(
                 "confirmed", "private_filename", rel_path, term,
                 surface=surface, exposure=exposure, config=config, commit=commit,
@@ -555,6 +718,47 @@ def _is_license_location(location: str, surface: str) -> bool:
     return PurePosixPath(rel_path.replace("\\", "/")).name.casefold() in _LICENSE_FILENAMES
 
 
+_LINE_PATTERNS = (_PRIVATE_KEY_RE, _CREDENTIAL_RE, _LOCAL_PATH_RE, _PRIVATE_URL_RE, _EMAIL_RE, _LABELED_PHONE_RE,
+                  _SUSPECTED_PHONE_RE, _LABELED_ADDRESS_RE, _SUSPECTED_ADDRESS_RE, _SUSPECTED_SECRET_RE)
+
+# Text that every match of a pattern must contain. Checking for plain text is many times faster than running
+# the pattern, so a pattern runs only when its text is there. The case-insensitive patterns are checked in
+# lower case, and only for ASCII text, because other letters can match in ways lower() does not show.
+_NEEDS = {
+    _CREDENTIAL_RE: ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_" + "pat_", "AKIA", "ASIA", "AIza",
+                     "glpat-", "npm_", "pypi-", "sk_", "rk_", "sk-", "xox"),
+    _EMAIL_RE: ("@",),
+    _SUSPECTED_PHONE_RE: ("+", "("),
+    _SUSPECTED_ADDRESS_RE: ("St", "Ave", "Road", "Rd", "Boulevard", "Blvd", "Dr", "Lane", "Ln", "Court", "Ct",
+                            "Way", "Pl", "Cir"),
+}
+_NEEDS_IGNORING_CASE = {
+    _LOCAL_PATH_RE: ("/ho" + "me/", "users", "/volum" + "es/", "file" + "://"),
+    _LABELED_PHONE_RE: ("phone", "tel", "mobile", "cell"),
+    _LABELED_ADDRESS_RE: ("address",),
+    _SUSPECTED_SECRET_RE: ("api", "token", "secret", "passw", "private"),
+}
+
+
+def _patterns_in(text: str) -> dict:
+    """Which line patterns appear anywhere in the text. A match inside one line is always also a match in the
+    whole text, so a pattern that is not found here cannot be found in any of its lines."""
+    lower = text.lower() if text.isascii() else None
+    found = {}
+    for pattern in _LINE_PATTERNS:
+        needs = _NEEDS.get(pattern)
+        if needs is None and lower is not None:
+            needs = _NEEDS_IGNORING_CASE.get(pattern)
+            haystack = lower
+        else:
+            haystack = text
+        if needs is not None and not any(piece in haystack for piece in needs):
+            found[pattern] = False
+            continue
+        found[pattern] = pattern.search(text) is not None
+    return found
+
+
 def _scan_lines(
     text: str,
     *,
@@ -574,11 +778,17 @@ def _scan_lines(
     private_terms = [(term, _folded(term)) for term in config.get("private_terms", [])]
     is_license_file = _is_license_location(location, surface)
     safe_loc = _sanitize_label(location, config, reveal=reveal)
+    # Speed: look line by line only for the patterns that appear somewhere in the text.
+    has = _patterns_in(text)
+    folded_text = _folded(text) if private_terms else ""
+    private_terms = [(raw, key) for raw, key in private_terms if key and key in folded_text]
+    if not private_terms and not any(has.values()):
+        return confirmed, suspected, benign
 
     for lineno, line in enumerate(text.splitlines(), 1):
-        folded_line = _folded(line)
+        folded_line = _mask_public(_folded(line)) if private_terms else ""
         for raw_term, key in private_terms:
-            if key in folded_line:
+            if key and key in folded_line:
                 confirmed.append(_finding(
                     "confirmed", "private_term", safe_loc, raw_term,
                     surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
@@ -586,7 +796,7 @@ def _scan_lines(
                     reveal=reveal,
                 ))
 
-        for match in _PRIVATE_KEY_RE.finditer(line):
+        for match in (_PRIVATE_KEY_RE.finditer(line) if has[_PRIVATE_KEY_RE] else ()):
             confirmed.append(_finding(
                 "confirmed", "private_key", safe_loc, match.group(0),
                 surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
@@ -594,7 +804,7 @@ def _scan_lines(
                 reveal=reveal,
             ))
 
-        for match in _CREDENTIAL_RE.finditer(line):
+        for match in (_CREDENTIAL_RE.finditer(line) if has[_CREDENTIAL_RE] else ()):
             confirmed.append(_finding(
                 "confirmed", "credential", safe_loc, match.group(0),
                 surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
@@ -602,7 +812,7 @@ def _scan_lines(
                 reveal=reveal,
             ))
 
-        for match in _LOCAL_PATH_RE.finditer(line):
+        for match in (_LOCAL_PATH_RE.finditer(line) if has[_LOCAL_PATH_RE] else ()):
             confirmed.append(_finding(
                 "confirmed", "local_path", safe_loc, match.group(0),
                 surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
@@ -610,7 +820,7 @@ def _scan_lines(
                 reveal=reveal,
             ))
 
-        for match in _PRIVATE_URL_RE.finditer(line):
+        for match in (_PRIVATE_URL_RE.finditer(line) if has[_PRIVATE_URL_RE] else ()):
             confirmed.append(_finding(
                 "confirmed", "private_url", safe_loc, match.group(0),
                 surface=surface, exposure=exposure, config=config, line=lineno, commit=commit, ref=ref,
@@ -618,7 +828,7 @@ def _scan_lines(
                 reveal=reveal,
             ))
 
-        for match in _EMAIL_RE.finditer(line):
+        for match in (_EMAIL_RE.finditer(line) if has[_EMAIL_RE] else ()):
             addr = match.group(1)
             domain = addr.casefold().partition("@")[2]
             if is_safe_noreply_email(addr, allowed_emails) or domain in allowed_domains:
@@ -656,7 +866,7 @@ def _scan_lines(
             ))
 
         labeled_phones = set()
-        for match in _LABELED_PHONE_RE.finditer(line):
+        for match in (_LABELED_PHONE_RE.finditer(line) if has[_LABELED_PHONE_RE] else ()):
             val = match.group(1)
             labeled_phones.add(val)
             confirmed.append(_finding(
@@ -665,7 +875,7 @@ def _scan_lines(
                 evidence="Labeled phone number detected.",
                 reveal=reveal,
             ))
-        for match in _SUSPECTED_PHONE_RE.finditer(line):
+        for match in (_SUSPECTED_PHONE_RE.finditer(line) if has[_SUSPECTED_PHONE_RE] else ()):
             val = match.group(1)
             if val not in labeled_phones:
                 suspected.append(_finding(
@@ -676,7 +886,7 @@ def _scan_lines(
                 ))
 
         labeled_addrs = set()
-        for match in _LABELED_ADDRESS_RE.finditer(line):
+        for match in (_LABELED_ADDRESS_RE.finditer(line) if has[_LABELED_ADDRESS_RE] else ()):
             val = match.group(1)
             labeled_addrs.add(val)
             confirmed.append(_finding(
@@ -685,7 +895,7 @@ def _scan_lines(
                 evidence="Labeled street address detected.",
                 reveal=reveal,
             ))
-        for match in _SUSPECTED_ADDRESS_RE.finditer(line):
+        for match in (_SUSPECTED_ADDRESS_RE.finditer(line) if has[_SUSPECTED_ADDRESS_RE] else ()):
             val = match.group(1)
             if val not in labeled_addrs:
                 suspected.append(_finding(
@@ -695,7 +905,7 @@ def _scan_lines(
                     reveal=reveal,
                 ))
 
-        for match in _SUSPECTED_SECRET_RE.finditer(line):
+        for match in (_SUSPECTED_SECRET_RE.finditer(line) if has[_SUSPECTED_SECRET_RE] else ()):
             val = match.group(1) or match.group(2) or ""
             if not _is_actionable_suspected_secret(val):
                 continue
@@ -815,9 +1025,11 @@ def scrub_text_for_condenser(text: str, *, config: dict | None = None) -> str:
     out = _scrub_group1(_LABELED_ADDRESS_RE, out, "street_address")
     out = _scrub_group1(_SUSPECTED_ADDRESS_RE, out, "suspected_address")
     out = _scrub_suspected_secrets(out)
+    out, kept = _protect_public(out)
     for term in cfg.get("private_terms", ()):
         if isinstance(term, str) and term.strip():
             out = _scrub_private_term_unicode(out, term)
+    out = _restore_public(out, kept)
     out = _scrub_suspected_secrets(out)
     return out
 
@@ -918,7 +1130,15 @@ def _save_privacy_cache(
             tmp_path.unlink(missing_ok=True)
             tmp_path = None
             raise ValueError("Refusing symlinked privacy cache file.")
-        os.replace(tmp_path, cache_path)
+        for attempt in range(40):
+            try:
+                os.replace(tmp_path, cache_path)
+                break
+            except PermissionError:
+                # On Windows another scan may hold the cache open for a moment.
+                if os.name != "nt" or attempt == 39:
+                    raise
+                time.sleep(0.025)
         tmp_path = None
     except OSError as exc:
         if tmp_path is not None:
@@ -944,8 +1164,12 @@ def scan_files(
     reveal: bool = False,
     incremental: bool = False,
     bundle: Path | None = None,
+    skip_git_ignored: bool = False,
 ) -> dict:
-    """Scan regular project files and filenames inside the approved project boundary."""
+    """Scan regular project files and filenames inside the approved project boundary.
+
+    With skip_git_ignored, files and folders Git ignores (and doesn't track) are left out, because no commit or
+    push publishes them. The publication gate uses that; a plain `privacy scan` reads everything."""
     root = Path(project).absolute()
     target = _safe_project_path(root, scope)
     if not target.is_dir():
@@ -969,6 +1193,8 @@ def scan_files(
     cache_hits = 0
     cache_misses = 0
 
+    ignored = _git_ignored(root) if skip_git_ignored else set()
+    ignored_count = 0
     for folder, dirs, filenames in os.walk(target):
         current = Path(folder)
         kept = []
@@ -976,6 +1202,9 @@ def scan_files(
             child = current / name
             rel_dir = child.relative_to(root).as_posix()
             safe_dir = _sanitize_label(rel_dir, cfg, reveal=reveal)
+            if rel_dir + "/" in ignored:
+                ignored_count += 1
+                continue
             if name in SKIP_DIRS:
                 if name not in {".git", ".star-code"}:
                     skipped.append({"path": safe_dir, "reason": "excluded-directory"})
@@ -991,6 +1220,9 @@ def scan_files(
             if filename == ".git" and not path.is_symlink():
                 continue
             rel = path.relative_to(root).as_posix()
+            if rel in ignored:
+                ignored_count += 1
+                continue
             safe_rel = _sanitize_label(rel, cfg, reveal=reveal)
             entry_key = _cache_entry_key(rel) if incremental else ""
             if incremental:
@@ -1057,6 +1289,9 @@ def scan_files(
                     "clean": True,
                 }
 
+    if ignored_count:
+        skipped.append({"path": "git-ignored", "reason": f"{ignored_count} files and folders that Git ignores; no "
+                                                          "commit or push publishes them"})
     result = {
         "mode": "read-only" if not incremental else "incremental-local-cache",
         "scan_mode": "incremental" if incremental else "full",
@@ -1103,6 +1338,14 @@ def _run_git(project: Path, args: list[str]) -> tuple[int, str, str]:
     except (OSError, subprocess.TimeoutExpired) as exc:
         reason = _os_error_reason(exc) if isinstance(exc, OSError) else type(exc).__name__
         return 127, "", reason
+
+
+def _git_ignored(project: Path) -> set[str]:
+    """Untracked paths Git ignores, relative to the project ("dir/" for a whole folder). Empty when not a repo."""
+    if not _is_git_repo(project):
+        return set()
+    code, out, _ = _run_git(project, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
+    return {item for item in out.split("\x00") if item} if code == 0 else set()
 
 
 def _is_git_repo(project: Path) -> bool:
@@ -1248,9 +1491,9 @@ def _check_identity_field(
         ))
         return confirmed, benign
 
-    folded_pair = _folded(f"{name} <{email}>")
+    folded_pair = _mask_public(_folded(f"{name} <{email}>"))
     for raw_term, key in private_terms:
-        if key in folded_pair:
+        if key and key in folded_pair:
             confirmed.append(_finding(
                 "confirmed", "private_term", location, raw_term,
                 surface="git", exposure=exposure, config=config, commit=commit, ref=ref,
@@ -1304,6 +1547,21 @@ def _append_unique_findings(target: list[dict], items: list[dict], seen: set[tup
             target.append(item)
 
 
+def _pieces(lines: list[str], limit: int):
+    """Join lines into texts of at most limit bytes each (a single longer line is its own piece)."""
+    piece: list[str] = []
+    size = 0
+    for line in lines:
+        length = len(line.encode("utf-8", errors="replace")) + 1
+        if piece and size + length > limit:
+            yield "\n".join(piece)
+            piece, size = [], 0
+        piece.append(line)
+        size += length
+    if piece:
+        yield "\n".join(piece)
+
+
 def _scan_commit_diffs(
     root: Path,
     rev_args: list[str],
@@ -1326,7 +1584,8 @@ def _scan_commit_diffs(
         return confirmed, suspected, benign, skipped, unavailable, 0
 
     shas = [s.strip() for s in sha_out.splitlines() if s.strip()]
-    total_bytes = 0
+    # Every commit is read on its own. Before 0.4 a 16 MiB budget for the whole history stopped the check in any
+    # big project, so the gate held every push there.
     for sha in shas:
         exposure = "current" if head_id and sha == head_id else "historical"
         short_sha = sha[:12]
@@ -1344,13 +1603,15 @@ def _scan_commit_diffs(
             unavailable.append({"surface": f"git-diff:{short_sha}", "reason": err_d.strip() or "git diff-tree failed"})
             continue
         encoded_len = len(diff_out.encode("utf-8", errors="replace"))
-        total_bytes += encoded_len
-        if total_bytes > MAX_HISTORY_DIFF_BYTES:
+        if encoded_len > MAX_COMMIT_DIFF_BYTES:
             unavailable.append({
                 "surface": f"git-diff:{short_sha}",
-                "reason": f"Historical diff scan exceeded {MAX_HISTORY_DIFF_BYTES}-byte safety budget.",
+                "reason": (f"Commit {short_sha} adds about {encoded_len // (1024 * 1024)} MiB of text, more than the "
+                           f"{MAX_COMMIT_DIFF_BYTES // (1024 * 1024)} MiB Star Code reads from one commit, so it was "
+                           "not checked. It is usually generated or vendored files. Check that commit yourself "
+                           f"(git show --stat {short_sha}); the hold stays until it can be checked."),
             })
-            break
+            continue
         commits_scanned += 1
         code_fn, names_out, _ = _run_git(
             root,
@@ -1384,17 +1645,42 @@ def _scan_commit_diffs(
                     check_sensitive_filename(rel, cfg, surface="git-history", exposure=exposure, reveal=reveal, commit=sha),
                     seen_commit_findings,
                 )
-            joined = "\n".join(dict.fromkeys(lines))
-            if len(joined.encode("utf-8", errors="replace")) > MAX_SCAN_BYTES:
-                skipped.append({"path": _sanitize_label(loc, cfg, reveal=reveal), "reason": f"exceeds-{MAX_SCAN_BYTES}-bytes"})
-                continue
-            c, s, b = _scan_lines(
-                joined, location=loc, surface="git-history", exposure=exposure, config=cfg, reveal=reveal, commit=sha
-            )
-            _append_unique_findings(confirmed, c, seen_commit_findings)
-            _append_unique_findings(suspected, s, seen_commit_findings)
-            benign.extend(b)
+            # A big file is read in pieces of whole lines, so no line in it goes unchecked.
+            for piece in _pieces(list(dict.fromkeys(lines)), MAX_SCAN_BYTES):
+                c, s, b = _scan_lines(
+                    piece, location=loc, surface="git-history", exposure=exposure, config=cfg, reveal=reveal, commit=sha
+                )
+                _append_unique_findings(confirmed, c, seen_commit_findings)
+                _append_unique_findings(suspected, s, seen_commit_findings)
+                benign.extend(b)
     return confirmed, suspected, benign, skipped, unavailable, commits_scanned
+
+
+def check_git_identity(project, *, config: dict | None = None, reveal: bool = False) -> dict:
+    """Check only the name and email the next commit would be signed with (Git settings and GIT_* overrides).
+
+    Used before a commit, where the rest of scan_git (refs and history) has nothing new to say yet.
+    Returns confirmed, benign and unavailable lists, like the other scans.
+    """
+    root = Path(project).absolute()
+    cfg = config if config is not None else load_private_config(root)
+    confirmed: list[dict] = []
+    benign: list[dict] = []
+    unavailable: list[dict] = []
+    if not _is_git_repo(root):
+        return {"confirmed": confirmed, "benign": benign, "unavailable": unavailable}
+    code_n, name_out, err_n = _run_git(root, ["config", "--get", "user.name"])
+    code_e, email_out, err_e = _run_git(root, ["config", "--get", "user.email"])
+    if code_n not in (0, 1) or code_e not in (0, 1):
+        unavailable.append({"surface": "git-config", "reason": (err_n or err_e).strip() or "git config failed"})
+        return {"confirmed": confirmed, "benign": benign, "unavailable": unavailable}
+    name = os.environ.get("GIT_AUTHOR_NAME") or name_out.strip()
+    email = os.environ.get("GIT_AUTHOR_EMAIL") or email_out.strip()
+    c, b = _check_identity_field(name, email, role="config", location="git:config", exposure="current",
+                                 config=cfg, reveal=reveal)
+    confirmed.extend(c)
+    benign.extend(b)
+    return {"confirmed": confirmed, "benign": benign, "unavailable": unavailable}
 
 
 def scan_git(
@@ -1405,8 +1691,21 @@ def scan_git(
     base_ref: str | None = None,
     target_ref: str = "HEAD",
     check_history: bool = True,
+    unpushed_only: bool = False,
+    remote: str | None = None,
+    sent_refs_only: bool = False,
+    all_refs: bool = False,
 ) -> dict:
-    """Audit Git config/env identity, refs/tags, author & committer metadata, messages, trailers, and reachable history diffs."""
+    """Audit Git config/env identity, refs/tags, author & committer metadata, messages, trailers, and reachable history diffs.
+
+    unpushed_only limits the history to commits that no remote branch has yet, which is what a push can still
+    keep out. With no remote branches at all, the whole history is checked, as for a first push.
+
+    For one push, remote names where it goes: only commits that remote's branches lack are checked, and a
+    remote with no branches here (or "", a destination that is not a known remote) gets the whole history.
+    sent_refs_only reads branches, tags and HEAD, which is what a push sends, and leaves out local-only refs
+    such as stashes and backups; all_refs (a mirror push) reads every ref.
+    """
     root = Path(project).absolute()
     cfg = config if config is not None else load_private_config(root)
     if base_ref is not None:
@@ -1514,6 +1813,16 @@ def scan_git(
             rev_args = [f"{base_ref}..{target_ref}"]
         elif check_history:
             rev_args = ["--all"]
+            if sent_refs_only and not all_refs:
+                rev_args = ["--branches", "--tags"] + (["HEAD"] if head_id else [])
+            if unpushed_only:
+                known = remote is not None and bool(_REMOTE_NAME_RE.fullmatch(remote or ""))
+                where = f"refs/remotes/{remote}/" if known else "refs/remotes"
+                code_rr, remote_refs, _ = (_run_git(root, ["for-each-ref", "--count=1", "--format=%(refname)", where])
+                                           if remote is None or known else (1, "", ""))
+                if code_rr == 0 and remote_refs.strip():
+                    rev_args = rev_args + ["--not", f"--remotes={remote}" if known else "--remotes"]
+                    scanned.append("git:unpushed-only")
         else:
             rev_args = ["-n", "1", target_ref]
 
@@ -1747,6 +2056,10 @@ def gate_publication(
     extra_terms: tuple[str, ...] | list[str] = (),
     reveal: bool = False,
     disclosures: tuple[dict, ...] | list[dict] = (),
+    unpushed_only: bool = False,
+    remote: str | None = None,
+    sent_refs_only: bool = False,
+    all_refs: bool = False,
 ) -> dict:
     """Run the fail-closed local privacy publication gate for the exact target revision/artifacts."""
     root = Path(project).absolute()
@@ -1775,7 +2088,7 @@ def gate_publication(
         unavailable.extend(cov["unavailable"])
 
     if check_files:
-        merge(scan_files(root, scope=scope, config=cfg, reveal=reveal))
+        merge(scan_files(root, scope=scope, config=cfg, reveal=reveal, skip_git_ignored=True))
 
     has_git_dir = (root / ".git").exists()
     if check_staged:
@@ -1789,6 +2102,7 @@ def gate_publication(
             git_rep = scan_git(
                 root, config=cfg, reveal=reveal,
                 base_ref=base_ref, target_ref=target_ref, check_history=check_history,
+                unpushed_only=unpushed_only, remote=remote, sent_refs_only=sent_refs_only, all_refs=all_refs,
             )
             if detected_rev is None and git_rep.get("head"):
                 detected_rev = git_rep["head"]

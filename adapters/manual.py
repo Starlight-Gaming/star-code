@@ -45,7 +45,8 @@ inputs needed for that request. A text-only session cannot independently inspect
 files, run checks, or persist your profile. Ask it to carry the confirmed choices in
 the conversation, and bring them to the next session when needed.
 
-From your project directory, try the portable command interface with Python 3:
+From your project directory, try the portable command interface with Python 3. On Windows, type
+`py -3` wherever these steps say `python3` (WINDOWS.md in the bundle has the rest):
 
 ```sh
 python3 -B star-code/starcode.py --project . start 'A planner that runs as a web app' --experience never --language recommend

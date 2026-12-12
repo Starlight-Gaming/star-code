@@ -1,6 +1,6 @@
 "use strict";
 
-const releaseDigest = "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c";
+const releaseDigest = "0ff7d825d6a5dba2e45b5cd60b29b892ff24c2620ea8db132373b867cfcd9357";
 const defaultFile = "examples/count.py";
 const decoder = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 const filter = document.getElementById("file-filter");

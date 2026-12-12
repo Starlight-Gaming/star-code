@@ -18,13 +18,13 @@ import pack
 
 
 BUNDLE = "docs/star-code-beta.zip"
-BUNDLE_SHA256 = "ee1e6397744e7915b8e7eda0fd66cd60a2cba847ba8fdb2affc2f1d1a1c73e5c"
+BUNDLE_SHA256 = "0ff7d825d6a5dba2e45b5cd60b29b892ff24c2620ea8db132373b867cfcd9357"
 HERO = "docs/nebula.webp"
 HERO_SHA256 = "0a326a0f151651dc7fd26261d1f8ba0e5297d91b52c24ac465dd8118b1fcddcf"
 SHARE_CARD = "docs/share-card.jpg"
 SHARE_CARD_SHA256 = "b7f844c60150903390bcc836f555a378b452678707942e233c3218f4503c59f3"
 READER_SCRIPT = "docs/code.js"
-READER_SHA256 = "fe22ada3eda6d55af840170d8135f18d74ff5ef52a3b56e0c95f6679c9772bbb"
+READER_SHA256 = "40f029d62824509a02b566b2e2216f1a6ebc61a8dad66af8d7defc5f68769363"
 EXAMPLES_SCRIPT = "docs/examples.js"
 EXAMPLES_SHA256 = "23cde8e25d6c1b119efa5445f2005e35748d00a027cd4fde82433fce66929cad"
 INSTALL_SCRIPT = "docs/install.js"
@@ -34,19 +34,19 @@ INSTALL_PROMPT = "docs/install-prompt.txt"
 RELEASES_CATALOG = "docs/releases.json"
 INSTALL_SHA256 = {
     INSTALL_SCRIPT: "a32793dcd10dda33cad06f212bf67624745989f6111d63936c510224df724fe9",
-    INSTALL_HELPER: "140af7d465286324547c2cdedfbe3a2b1abe59e50cce6351d0145c5f87a67cad",
-    INSTALL_RECIPE: "ca3318c6dfa0e3c26fb1df2876dd990aa24f54ca9a37eabeebdff2484a746122",
-    RELEASES_CATALOG: "f4203086010f85d128e8f2753ce20df80ab4b4ab2b11bebae3dc7087cb489fbb",
+    INSTALL_HELPER: "b4ab9553d66174f64d33f74bc8f6ba76cc23987db1a6d8d688e9cf002d08889b",
+    INSTALL_RECIPE: "12e668b70faa41b60c03a78a66e3be08886d87894e58f9e787ee2e3dd10db928",
+    RELEASES_CATALOG: "2ed708670d159b05dbd6035ee072560b6cd91fe6be350235eceabeec8b135a8d",
 }
 SITE_ROOT = "https://starlight-gaming.github.io/star-code/experimental/"
 PROMPT_TEXT = (
-    "Install Star Code EXPERIMENTAL (v0.4-experimental — unvalidated active development, not formally tested) "
-    f"in this project using the opt-in Experimental setup at {SITE_ROOT}install.txt"
+    "Install Star Code EXPERIMENTAL (v0.4 — unvalidated active development, not formally tested) "
+    f"for every project (a global install) using the opt-in Experimental setup at {SITE_ROOT}install.txt"
 )
 PUBLIC_FILES = {BUNDLE, HERO, SHARE_CARD, READER_SCRIPT, EXAMPLES_SCRIPT, "docs/.nojekyll", "docs/index.html", "docs/code.html",
                 "docs/style.css", "tools/check_public.py", "tools/pack_manual.py",
                 "tools/stage_testing_site.py", "tools/test_stage_testing_site.py",
-                ".github/workflows/pages.yml",
+                ".github/workflows/pages.yml", ".github/workflows/tests.yml",
                 INSTALL_SCRIPT, INSTALL_HELPER, INSTALL_RECIPE, INSTALL_PROMPT, RELEASES_CATALOG}
 REPOSITORY = "https://github.com/Starlight-Gaming/star-code"
 EXPERIMENTAL_BRANCH = REPOSITORY + "/tree/Experimental"
@@ -104,7 +104,7 @@ class SiteCheck(HTMLParser):
             }
             self.links |= {f"code.html?file={name}" for name in release_names}
         else:
-            self.allowed_tags = self.allowed_tags | {"article", "button", "dialog", "label", "li", "noscript", "textarea", "ul"}
+            self.allowed_tags = self.allowed_tags | {"article", "aside", "button", "dialog", "label", "li", "noscript", "textarea", "ul"}
             self.allowed_attrs = self.allowed_attrs | set("aria-controls aria-describedby draggable for hidden readonly role rows spellcheck tabindex type".split())
             self.links = SITE_LINKS | {"install-prompt.txt"} | {f"code.html?file={name}" for name in release_names}
 
@@ -273,7 +273,7 @@ def audit(root, private_terms):
             recipe = json.loads(data)
             helper = {"url": SITE_ROOT + "install-star-code.py", "sha256": INSTALL_SHA256[INSTALL_HELPER]}
             package = {"url": SITE_ROOT + "star-code-beta.zip", "sha256": BUNDLE_SHA256,
-                       "version": "v0.4-experimental", "bytes": len(blob)}
+                       "version": "v0.4", "bytes": len(blob)}
             if recipe.get("helper") != helper or recipe.get("package") != package:
                 raise ValueError("Install recipe must pin the Experimental helper and reviewed archive")
             command = recipe.get("command", "")
@@ -282,11 +282,11 @@ def audit(root, private_terms):
                 raise ValueError("Install command must use the reviewed helper URL and digest")
         if name == RELEASES_CATALOG:
             catalog = json.loads(data)
-            if catalog.get("format") != 1 or catalog.get("latest") != "v0.4-experimental" or not catalog.get("releases"):
+            if catalog.get("format") != 1 or catalog.get("latest") != "v0.4" or not catalog.get("releases"):
                 raise ValueError("Release catalog must advertise the Experimental v0.4 build")
             top = catalog["releases"][0]
-            if (top.get("display_version") != "v0.4-experimental" or top.get("tag") != "v0.4.0-experimental.1"
-                    or top.get("version") != "0.4.0-experimental.1" or top.get("channel") != "experimental"
+            if (top.get("display_version") != "v0.4" or top.get("tag") != "v0.4"
+                    or top.get("version") != "0.4" or top.get("channel") != "experimental"
                     or top.get("url") != SITE_ROOT + "star-code-beta.zip"
                     or top.get("sha256") != BUNDLE_SHA256 or top.get("bytes") != len(blob)):
                 raise ValueError("Release catalog top entry must pin the Experimental archive")
